@@ -206,7 +206,14 @@ function setShortcutScope(scope) {
 $("#overlaySettings tbody").on("click", ".btn-delete", function () {
   let parentTable = $(this).closest("tbody");
   $(this).closest("tr").remove();
-  parentTable.find("tr").last().find("input").first().change();
+  let lastInput = parentTable.find("tr").last().find("input").first();
+  if (lastInput.length) {
+    lastInput.change();
+  } else if (parentTable.closest("table").hasClass("links")) {
+    $("#linkArray").val("[]").change();
+  } else if (parentTable.closest("table").hasClass("schedule")) {
+    $("#scheduleArray").val("[]").change();
+  }
 });
 $(".links tbody").on("change", ".streamUrl", function () {
   let val = $(this).val();

@@ -56,6 +56,35 @@ test("an incomplete Zoom ID keeps Settings open until it is fixed", async ({ lau
   await expect(page.locator("#invalidHint")).toBeHidden();
 });
 
+test("a Zoom passcode is optional, but an empty one is flagged", async ({ launchApp }) => {
+  const { page, readPrefs } = await launchApp({ prefs: setUpPrefs() });
+  await waitForStartup(page);
+  await page.locator("#btnSettings").click();
+  const row = page.locator(".links tbody tr").nth(1);
+  const passcode = row.locator(".zoomPassword");
+  const hint = row.locator(".passcode-hint");
+  await expect(hint).toBeHidden();
+
+  await passcode.fill("");
+  await passcode.press("Tab");
+  // A warning, not an error: Settings can still be saved and closed
+  await expect(passcode).not.toHaveClass(/is-invalid/);
+  await expect(passcode).toHaveClass(/passcode-empty/);
+  await expect(hint).toBeVisible();
+  await expect(passcode).toHaveAccessibleDescription(/No passcode\. If this meeting has one/);
+  await expect(goBack(page)).toBeEnabled();
+  await expect(page.locator("#invalidHint")).toBeHidden();
+  await expect
+    .poll(() => JSON.parse(readPrefs().linkArray)[1].slice(0, 4))
+    .toEqual(["zoom", "Weekend meeting", "987 654 321", ""]);
+
+  // The warning goes as soon as a passcode is typed
+  await passcode.pressSequentially("pw");
+  await expect(hint).toBeHidden();
+  await expect(passcode).not.toHaveClass(/passcode-empty/);
+  await expect(passcode).not.toHaveAttribute("aria-describedby");
+});
+
 test("links can be reordered and deleted", async ({ launchApp }) => {
   const { page, readPrefs } = await launchApp({ prefs: setUpPrefs() });
   await waitForStartup(page);

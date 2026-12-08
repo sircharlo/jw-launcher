@@ -153,16 +153,35 @@ launcher.onGoAhead(() => {
     goAhead().catch(console.error);
   });
 });
+// Not every Zoom meeting has a passcode, but a forgotten one is an easy
+// mistake: an empty passcode doesn't block saving, but is outlined in amber
+// with a note under it
+let passcodeHints = 0;
+function updatePasscodeWarnings() {
+  $(".links tbody .zoomPassword").each(function () {
+    const empty = !this.value;
+    const $hint = $(this).closest(".linkDetails").find(".passcode-hint");
+    $(this)
+      .toggleClass("passcode-empty", empty)
+      .attr("aria-describedby", empty ? $hint.attr("id") : null);
+    $hint.toggle(empty);
+  });
+}
+$(".links tbody").on("input", ".zoomPassword", updatePasscodeWarnings);
 $(".links tbody").on("change", "input, select", function () {
   $(".links tbody input:visible, .links tbody select:visible")
     .removeClass("is-invalid")
     .filter(function () {
+      // Not every Zoom meeting has a passcode: an empty one gets a warning
+      // instead (updatePasscodeWarnings)
+      if ($(this).hasClass("zoomPassword")) return false;
       return (
         !this.value ||
         ($(this).hasClass("zoomId") && !isValidZoomId(this.value))
       );
     })
     .addClass("is-invalid");
+  updatePasscodeWarnings();
   updateScheduleTargets();
   // Rows being restored at startup are briefly invalid; don't react to that
   if (!$(this).hasClass("initializing")) validateSettings();
@@ -366,8 +385,10 @@ $(".links tbody").on("change", ".linkType", function () {
     thisRow
       .find(".linkDetails")
       .append(
-        "<div class='input-group'><span class='input-group-text'>ID</span><input type='text' inputmode='numeric' class='form-control zoomId dynamic-field' placeholder='123 456 7890' aria-label='Zoom meeting ID (9 to 12 digits)' /><span class='input-group-text'>Passcode</span><input type='text' class='form-control zoomPassword dynamic-field' placeholder='Zoom passcode' aria-label='Zoom meeting passcode' /></div>",
+        "<div class='input-group'><span class='input-group-text'>ID</span><input type='text' inputmode='numeric' class='form-control zoomId dynamic-field' placeholder='123 456 7890' aria-label='Zoom meeting ID (9 to 12 digits)' /><span class='input-group-text'>Passcode</span><input type='text' class='form-control zoomPassword dynamic-field' placeholder='if there is one' aria-label='Zoom meeting passcode, if there is one' /></div>" +
+          "<div class='form-text passcode-hint' data-hidden><i class='fas fa-fw fa-triangle-exclamation' aria-hidden='true'></i> No passcode. If this meeting has one, add it here, or Zoom will ask for it every time.</div>",
       );
+    thisRow.find(".passcode-hint").attr("id", "passcodeHint" + ++passcodeHints);
   } else if (linkType === "stream") {
     thisRow
       .find(".linkDetails")
@@ -375,7 +396,8 @@ $(".links tbody").on("change", ".linkType", function () {
         "<div class='input-group'><span class='input-group-text'>https://fle.stream.jw.org/</span><input type='text' class='form-control streamUrl dynamic-field' placeholder='t/ABCDEFGHIJKLOMNOPQRSTUVWXYZ' aria-label='JW Stream share link' /></div>",
       );
   }
-  thisRow.find("input:not(.linkId)").addClass("is-invalid");
+  thisRow.find("input:not(.linkId, .zoomPassword)").addClass("is-invalid");
+  updatePasscodeWarnings();
   if (!$(this).hasClass("initializing")) validateSettings();
 });
 $(".schedule tbody").on("change", "input, select", function () {

@@ -7,6 +7,7 @@ const {
   scheduleKey,
   minutesToOccurrence,
   pickDueSchedule,
+  compareSchedules,
   SCHEDULE_PENDING_TIMEOUT_MS,
 } = require("../utils/schedule");
 
@@ -135,4 +136,19 @@ test("pickDueSchedule ignores invalid rows", () => {
     at(2026, 12, 6, 10, 0),
   );
   assert.equal(result.due, null);
+});
+
+test("compareSchedules sorts Monday to Sunday, then by time", () => {
+  const rows = [
+    { triggerDay: "0", triggerTime: "10:00" },
+    { triggerDay: "3", triggerTime: "19:30" },
+    { triggerDay: "", triggerTime: "08:00" },
+    { triggerDay: "1", triggerTime: "19:00" },
+    { triggerDay: "3", triggerTime: "09:15" },
+    { triggerDay: "6", triggerTime: undefined },
+  ];
+  assert.deepEqual(
+    rows.sort(compareSchedules).map((r) => `${r.triggerDay} ${r.triggerTime ?? ""}`),
+    ["1 19:00", "3 09:15", "3 19:30", "6 ", "0 10:00", " 08:00"],
+  );
 });

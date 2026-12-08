@@ -39,7 +39,7 @@ Settings are kept in `prefs.json` in the app's data folder. Back it up before yo
 | `launcher.js` | The page's logic (jQuery) |
 | `theme.js` | Follows the system's light or dark mode |
 | `styles.css` | Styles on top of Bootstrap 5.3 |
-| `utils/` | Logic with no DOM access, shared by the page and the tests: schedules, shortcuts, links and settings |
+| `utils/` | Logic with no DOM access, shared by the page and the tests: schedules, shortcuts, links, settings and JW Stream programs |
 | `test/` | Unit tests for `utils/`, `main/` and `main.js` |
 | `e2e/` | End-to-end tests with [Playwright](https://playwright.dev/docs/api/class-electron) |
 | `docs/` | The user guide, published to GitHub Pages |

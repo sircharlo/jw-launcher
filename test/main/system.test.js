@@ -14,9 +14,18 @@ test("zoomJoinUrl keeps the digits of the meeting ID and encodes the rest", () =
     "zoommtg://zoom.us/join?confno=1234567890&pwd=a%26b%2Cc&uname=Jean%20Dupont",
   );
   assert.equal(
-    zoomJoinUrl(123456789),
-    "zoommtg://zoom.us/join?confno=123456789&pwd=&uname=",
+    zoomJoinUrl(123456789, "0", ""),
+    "zoommtg://zoom.us/join?confno=123456789&pwd=0&uname=",
   );
+});
+
+test("zoomJoinUrl leaves the passcode out when there is none", () => {
+  for (const password of ["", null, undefined]) {
+    assert.equal(
+      zoomJoinUrl("123 456 789", password, "Ann"),
+      "zoommtg://zoom.us/join?confno=123456789&uname=Ann",
+    );
+  }
 });
 
 test("zoomJoinUrl refuses a meeting ID without digits", () => {

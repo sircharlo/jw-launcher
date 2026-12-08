@@ -104,7 +104,7 @@ Each link becomes a large button on the home screen.
 
 1. Click **Add a link**.
 2. Choose the **Link type**:
-   - **Zoom**: enter the **meeting ID** (9 to 12 digits; it is shown as `123 456 7890`) and the **passcode**.
+   - **Zoom**: enter the **meeting ID** (9 to 12 digits; it is shown as `123 456 7890`) and the **passcode**. Leave the passcode empty only if the meeting has none: JW Launcher outlines an empty passcode in amber as a reminder, and Zoom asks for the passcode if the meeting turns out to need one.
    - **JW Stream**: paste the **share link** you received, for example `https://fle.stream.jw.org/t/…`. JW Launcher keeps only the part it needs.
 3. Type a **Button label**, such as "Midweek meeting".
 

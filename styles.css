@@ -87,6 +87,21 @@ body {
   cursor: not-allowed;
 }
 
+/* An empty Zoom passcode is allowed, but outlined in amber with a note, in
+   case it was forgotten */
+#overlaySettings .zoomPassword.passcode-empty,
+#overlaySettings .zoomPassword.passcode-empty:focus {
+  border-color: var(--bs-warning);
+}
+
+#overlaySettings .zoomPassword.passcode-empty:focus {
+  box-shadow: 0 0 0 0.25rem rgba(var(--bs-warning-rgb), 0.25);
+}
+
+.passcode-hint {
+  color: var(--bs-warning-text-emphasis);
+}
+
 #overlaySettings .drag-handle {
   cursor: grab;
   color: var(--bs-secondary-color);

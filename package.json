@@ -81,5 +81,5 @@
     "test:e2e": "playwright test",
     "coverage": "node --test --experimental-test-coverage --test-coverage-include=\"utils/**\" --test-coverage-include=\"main/**\" --test-coverage-include=main.js --test-coverage-lines=90 --test-coverage-branches=90 --test-coverage-functions=90 \"test/**/*.test.js\""
   },
-  "version": "26.1.1"
+  "version": "26.12.0"
 }

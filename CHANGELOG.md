@@ -2,7 +2,9 @@
 
 <!-- markdownlint-disable MD024 -->
 
-## Unreleased
+## v26.12.0
+
+Release date: 2026-12-08
 
 ### Features
 

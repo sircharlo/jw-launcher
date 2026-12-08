@@ -5,9 +5,11 @@ body {
   user-select: none;
 }
 
+/* Colours come from Bootstrap's variables, which theme.js switches between
+   light and dark with the system setting */
 .overlay {
-  background: var(--bs-light);
-  color: var(--bs-dark);
+  background: var(--bs-body-bg);
+  color: var(--bs-body-color);
   position: fixed;
   height: 100%;
   width: 100%;
@@ -19,24 +21,43 @@ body {
   display: flex;
 }
 
+.overlay-content {
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  max-width: 40rem;
+  padding: 1rem;
+}
+
+.overlay-message {
+  font-size: clamp(1.125rem, 1vw + 1vh, 2rem);
+  margin: 0;
+}
+
+.overlay-progress {
+  width: min(30rem, 80vw);
+}
+
+.confirm-buttons {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: center;
+}
+
+/* Keyboard focus must be obvious on a TV or projector */
+.btn:focus-visible,
+.tile:focus-visible,
+.btn-close:focus-visible {
+  outline: 4px solid var(--bs-emphasis-color);
+  outline-offset: 2px;
+}
+
+/* Settings */
 #overlaySettings {
   z-index: 50;
   text-align: left;
-  font-size: 0.9em;
-}
-
-#overlaySettings div.btn-group-toggle {
-  border: 1px solid transparent;
-  border-radius: 4px;
-}
-
-span.select2.is-invalid span.select2-selection {
-  border-color: #dc3545;
-  padding-right: calc(1.5em + 0.75rem);
-  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' width='12' height='12' fill='none' stroke='%23dc3545'%3e%3ccircle cx='6' cy='6' r='4.5'/%3e%3cpath stroke-linejoin='round' d='M5.8 3.6h.4L6 6.5z'/%3e%3ccircle cx='6' cy='8.2' r='.6' fill='%23dc3545' stroke='none'/%3e%3c/svg%3e");
-  background-repeat: no-repeat;
-  background-position: right calc(0.375em + 0.1875rem) center;
-  background-size: calc(0.75em + 0.375rem) calc(0.75em + 0.375rem);
 }
 
 #overlaySettings input[type="text"] {
@@ -49,45 +70,40 @@ span.select2.is-invalid span.select2-selection {
   vertical-align: middle;
 }
 
-#overlaySettings table td div {
+#overlaySettings table td > div {
   display: flex;
   align-items: center;
 }
 
-#overlaySettings table td div:not(.desc) {
+#overlaySettings table td > div:not(.desc) {
   justify-content: end;
 }
 
-/* Cursor feedback for settings toggles */
-#overlaySettings .form-check-input:not(:disabled),
-#overlaySettings .form-check-input:not(:disabled) + .form-check-label {
+#overlaySettings .form-check-input:not(:disabled) {
   cursor: pointer;
 }
-#overlaySettings .form-check-input:disabled,
-#overlaySettings .form-check-input:disabled + .form-check-label {
+
+#overlaySettings .form-check-input:disabled {
   cursor: not-allowed;
 }
 
-span.select2.is-invalid .select2-selection__arrow {
-  right: 25px !important;
-}
-
-#overlaySettings tbody .btn-sort-schedule {
-  display: inline-block;
-  vertical-align: middle;
+#overlaySettings .drag-handle {
   cursor: grab;
+  color: var(--bs-secondary-color);
+  padding: 0 0.5rem;
 }
 
-#overlaySettings tbody .btn-sort-schedule:active {
+#overlaySettings .drag-handle:active {
   cursor: grabbing;
 }
 
-#version,
-#broadcast1button,
-#btnGoHome,
-#btnGoHome2,
-.lblGoHome,
-.lblGoHome2 {
+.settings-footer {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+#version {
   display: flex;
 }
 
@@ -95,122 +111,184 @@ span.select2.is-invalid .select2-selection__arrow {
   font-weight: normal;
 }
 
+/* select2, matched to Bootstrap's form controls in both colour modes */
+.select2-container--default .select2-selection--single {
+  height: calc(1.5em + 0.75rem + 2px);
+  background-color: var(--bs-body-bg);
+  border-color: var(--bs-border-color);
+  border-radius: var(--bs-border-radius);
+}
+
+.select2-container--default
+  .select2-selection--single
+  .select2-selection__rendered {
+  line-height: calc(1.5em + 0.75rem);
+  padding-left: 0.75rem;
+  color: var(--bs-body-color);
+}
+
+.select2-container--default
+  .select2-selection--single
+  .select2-selection__placeholder {
+  color: var(--bs-secondary-color);
+}
+
+.select2-container--default .select2-selection--single .select2-selection__arrow,
+.select2-container--default .select2-selection--single .select2-selection__clear {
+  height: calc(1.5em + 0.75rem);
+}
+
+.select2-dropdown {
+  background-color: var(--bs-body-bg);
+  border-color: var(--bs-border-color);
+  color: var(--bs-body-color);
+}
+
+.select2-container--default .select2-search--dropdown .select2-search__field {
+  background-color: var(--bs-body-bg);
+  border-color: var(--bs-border-color);
+  color: var(--bs-body-color);
+}
+
+.select2-container--default .select2-results__option--selected {
+  background-color: var(--bs-secondary-bg);
+}
+
+/* Home screen */
 .actions {
   height: 90%;
-}
-
-.actions button:hover,
-.streamingVideos > div > div:hover,
-.featuredVideos > div > div:hover {
-  filter: brightness(0.9);
-}
-
-.streamingVideos > div > div,
-.featuredVideos > div > div,
-.actions .btn {
-  cursor: pointer;
-  color: var(--bs-black);
 }
 
 .advanced-actions {
   height: 10%;
 }
 
+#broadcast1button {
+  display: flex;
+}
+
+/* Link tiles keep black text on their light colours in both colour modes */
 .actions .btn {
-  font-size: calc(1.5vw + 1.5vh);
+  cursor: pointer;
+  color: #000;
+  font-size: clamp(1.25rem, 1.5vw + 1.5vh, 4.5rem);
   line-height: 1.2;
 }
 
-#broadcast1button em {
-  display: contents;
+.actions kbd,
+.action-kbd kbd,
+.tile-key {
+  background-color: #212529;
+  color: #fff;
+}
+
+.link-label {
+  margin-block: auto;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .advanced-actions .btn {
-  font-size: calc(0.75vw + 0.75vh);
+  font-size: clamp(0.875rem, 0.75vw + 0.75vh, 2rem);
 }
 
-#videos h5:not(.kbd) {
+.actions button:hover,
+.tile:hover {
+  filter: brightness(0.9);
+}
+
+/* JW Broadcasting and JW Stream tiles */
+.tile {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  text-align: start;
+  color: #000;
+  cursor: pointer;
+  font-size: clamp(0.875rem, 1vw + 1vh, 2.25rem);
+  line-height: 1.4;
+}
+
+.tile-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  flex: 1;
   width: 100%;
-  margin-bottom: 0;
-  font-size: calc(1vh + 1vw);
+  padding: 0.5rem;
 }
 
-#videos .featuredVideos h5:not(.kbd),
-#videos .streamingVideos h6:not(.kbd) {
+.tile-title {
+  margin-block: auto;
   display: -webkit-box;
+  -webkit-box-orient: vertical;
   -webkit-line-clamp: 5;
   line-clamp: 5;
-  -webkit-box-orient: vertical;
   overflow: hidden;
-  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
-#videos h6 {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: calc(1vh + 1vw);
+.tile-date {
+  font-size: 0.75em;
 }
 
 .go-home {
   background-color: #f4511e;
-  font-size: calc(1vh + 1vw);
+}
+
+.tile-cover {
+  background-size: cover;
+  background-position: center;
+}
+
+.tile-cover .tile-body {
+  background: linear-gradient(to right, rgba(0, 0, 0, 0.9), rgba(0, 0, 0, 0.6));
+  color: #fff;
+}
+
+.tile-cover .tile-key {
+  background-color: #fff;
+  color: #000;
 }
 
 #closeButton {
   position: fixed;
+  top: 0;
+  left: 0;
   height: 10vh;
   width: 10vh;
-  line-height: 9vh;
-  border-bottom-right-radius: 2.5vw;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 0 0 2.5vw 0;
   font-size: 3vw;
   z-index: 1000;
 }
 
-.thumb-16x9 {
-  position: relative;
-  width: 100%;
-  padding-top: 56.25%;
-  overflow: hidden;
-  border-top-left-radius: inherit;
-  border-top-right-radius: inherit;
+/* Error notices float above everything, overlays included */
+#notice {
+  position: fixed;
+  bottom: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(60rem, calc(100vw - 2rem));
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0;
+  z-index: 6000;
+  font-size: 1.125rem;
 }
 
-.thumb-16x9 img {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-@media (prefers-color-scheme: dark) {
-  .overlay {
-    background: var(--bs-gray-800);
-    color: var(--bs-light);
-  }
-
-  .select2-dropdown,
-  #select2-broadcastLang-container {
-    color: var(--bs-light) !important;
-    background: var(--bs-dark) !important;
-    border-radius: 0.2rem;
-  }
-
-  .select2-container--default .select2-results__option--selected {
-    background: var(--bs-secondary) !important;
-  }
-
-  .select2-container--default .select2-selection--single {
-    border-color: var(--bs-secondary) !important;
-    background-color: var(--bs-dark) !important;
-  }
-
-  .actions .btn {
-    color: var(--bs-white);
-  }
+#noticeText {
+  flex: 1;
 }
 
 /* Replacements for inline style attributes, which the CSP blocks */
@@ -232,28 +310,4 @@ span.select2.is-invalid .select2-selection__arrow {
 
 .left-0 {
   left: 0;
-}
-
-.tile-cover {
-  background-size: cover;
-  background-position: center;
-}
-
-.tile-row {
-  flex-direction: row;
-}
-
-.tile-shade {
-  background: linear-gradient(to right, rgba(0, 0, 0, 0.9), rgba(0, 0, 0, 0.6));
-}
-
-.tile-key {
-  background-color: white;
-  color: black;
-}
-
-.tile-text {
-  color: white;
-  white-space: normal;
-  word-wrap: break-word;
 }

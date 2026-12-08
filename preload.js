@@ -8,8 +8,11 @@ contextBridge.exposeInMainWorld("launcher", {
   getVersion: () => ipcRenderer.invoke("app:getVersion"),
   isOnline: () => ipcRenderer.invoke("net:isOnline"),
   readPrefs: () => ipcRenderer.invoke("prefs:read"),
-  writePrefs: (json) => ipcRenderer.send("prefs:write", json),
+  // Resolves to false if prefs.json could not be written
+  writePrefs: (json) => ipcRenderer.invoke("prefs:write", json),
   exportPrefs: (json) => ipcRenderer.invoke("prefs:export", json),
+  // Resolves to "imported" (the window then reloads), "canceled" or "invalid"
+  importPrefs: () => ipcRenderer.invoke("prefs:import"),
   setOpenAtLogin: (openAtLogin) =>
     ipcRenderer.send("app:setOpenAtLogin", !!openAtLogin),
   openZoom: (meetingId, password, name) =>

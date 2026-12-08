@@ -44,6 +44,8 @@
 
 - **Dependencies**: Updated Electron from 44 to 45, and refreshed the other dependencies.
 - **Dependencies**: Removed `power-control`, `inputmask` and `bootstrap-dark-5`.
+- **Dependencies**: Removed `@popperjs/core` (Bootstrap's bundle already includes it) and `path` (built into Node.js).
+- **Package**: The installed app is 37 MB smaller. It no longer ships the parts of its libraries the page doesn't load, such as Font Awesome's SVGs and metadata, and source maps.
 - **Tests**: Scheduling, keyboard shortcut and link logic moved into tested helpers.
 - **CI**: Pull requests only merge automatically when every check has passed and every review comment is resolved.
 - **Documentation**: Rewrote the README and the user guide. Added contributing guidelines and a license file.

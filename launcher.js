@@ -1,4 +1,5 @@
-// Globals: $ (jQuery), axios, isEscapeButton/supportKey (utils/shortcuts.js)
+// Globals: $ (jQuery), axios, shortcutLetter (utils/shortcuts.js),
+// pickDueSchedule/isValidTime/scheduleKey (utils/schedule.js)
 // and launcher (preload.js), the only bridge to the main process
 
 // The CSP blocks style attributes, so elements start hidden via [data-hidden].
@@ -89,7 +90,7 @@ launcher.onGoAhead(() => {
   goAheadStarted = true;
   $("#overlayPleaseWait").fadeIn(400, () => {
     $(startupOverlays).stop(true, true).hide();
-    goAhead();
+    goAhead().catch(console.error);
   });
 });
 $(".links tbody").on("change", "input, select", function () {
@@ -161,12 +162,11 @@ function setShortcutScope(scope) {
   unregisterShortcuts();
   currentShortcutScope = scope;
   currentKeyHandler = function (event) {
-    if (!supportKey(event) || $("#overlayPleaseWait").is(":visible")) return;
+    // "a".."z" or "escape"; null for anything that isn't a shortcut
+    const key = shortcutLetter(event);
+    if (key === null || $("#overlayPleaseWait").is(":visible")) return;
     // If any overlay other than videos/video player is visible, ignore shortcuts
     if ($(".overlay:visible").not("#videos, #videoPlayer").length > 0) return;
-    const key = isEscapeButton(event)
-      ? "escape"
-      : String(event.key || "").toLowerCase();
 
     switch (currentShortcutScope) {
       case "home": {
@@ -244,15 +244,18 @@ function setShortcutScope(scope) {
 }
 $("#overlaySettings tbody").on("click", ".btn-delete", function () {
   let parentTable = $(this).closest("tbody");
+  const isLinks = parentTable.closest("table").hasClass("links");
   $(this).closest("tr").remove();
   let lastInput = parentTable.find("tr").last().find("input").first();
   if (lastInput.length) {
     lastInput.change();
-  } else if (parentTable.closest("table").hasClass("links")) {
+  } else if (isLinks) {
     $("#linkArray").val("[]").change();
   } else if (parentTable.closest("table").hasClass("schedule")) {
     $("#scheduleArray").val("[]").change();
   }
+  // Schedules that pointed at a deleted link lose their target
+  if (isLinks) updateScheduleTargets();
 });
 $(".links tbody").on("change", ".streamUrl", function () {
   let val = $(this).val();
@@ -264,13 +267,15 @@ $(".links tbody").on("change", ".streamUrl", function () {
   val = val.replace("https://fle.stream.jw.org/", "");
   $(this).val(val);
 });
-$(".links tbody").on("change", ".linkName, .linkDetails input", function () {
+// .linkId is included because it is the row's last input, which is what the
+// drag-and-drop handler fires "change" on after a reorder
+$(".links tbody").on("change", ".linkName, .linkDetails input, .linkId", function () {
   let linkArray = [];
   $(".links tbody tr").each(function () {
     if ($(this).find(".linkType").val().length > 0) {
       linkArray.push(
         $(this)
-          .find(".linkType, .linkName, .linkDetails input")
+          .find(".linkType, .linkName, .linkDetails input, .linkId")
           .map(function () {
             return $(this).val();
           })
@@ -305,14 +310,18 @@ $(".links tbody").on("change", ".linkType", function () {
         "<div class='input-group input-group-sm'><span class='input-group-text'>https://fle.stream.jw.org/</span><input type='text' class='form-control form-control-sm streamUrl dynamic-field' placeholder='t/ABCDEFGHIJKLOMNOPQRSTUVWXYZ' /></div>",
       );
   }
-  thisRow.find("input").addClass("is-invalid");
+  thisRow.find("input:not(.linkId)").addClass("is-invalid");
   if (!$(this).hasClass("initializing")) validateSettings();
 });
 $(".schedule tbody").on("change", "input, select", function () {
   $(".schedule tbody input, .schedule tbody select")
     .removeClass("is-invalid")
     .filter(function () {
-      return !this.value;
+      // The time mask lets 24:00-29:59 through; those would never fire
+      return (
+        !this.value ||
+        ($(this).hasClass("triggerTime") && !isValidTime(this.value))
+      );
     })
     .addClass("is-invalid");
   let scheduleArray = [];
@@ -385,12 +394,27 @@ function ensureLanguageOption(code) {
     .filter((_, option) => option.value === code).length;
   if (!exists) $select.append($("<option>", { value: code, text: code }));
 }
+// Each link has a stable id so schedules keep pointing at the same link when
+// links are reordered or deleted. The hidden .linkId input is the row's last
+// input, so it is saved as the last element of the row's linkArray entry
+// (older versions ignore it; older entries without one get a new id).
+function newLinkId() {
+  return "l" + crypto.randomUUID().replaceAll("-", "").slice(0, 12);
+}
 function addNewLink() {
   $(".links tbody").append(
-    "<tr draggable='true'><td><select class='form-select form-select-sm linkType dynamic-field'><option value='' hidden>Select a type</option><option value='zoom'>Zoom</option><option value='stream'>JW Stream</option></select></td><td><input type='text' class='form-control form-control-sm linkName dynamic-field' data-hidden placeholder='Enter a meaningful description' /></td><td><div class='linkDetails input-group'></div></td><td class='text-end'><button type='button' class='btn btn-light btn-sm btn-sort-schedule me-2 text-dark'><i class='fas fa-sort'></i></button><button type='button' class='btn btn-danger btn-sm btn-delete btn-delete-link' data-hidden><i class='fas fa-minus'></i></button></td></tr>",
+    "<tr draggable='true'><td><select class='form-select form-select-sm linkType dynamic-field'><option value='' hidden>Select a type</option><option value='zoom'>Zoom</option><option value='stream'>JW Stream</option></select></td><td><input type='text' class='form-control form-control-sm linkName dynamic-field' data-hidden placeholder='Enter a meaningful description' /></td><td><div class='linkDetails input-group'></div></td><td class='text-end'><input type='hidden' class='linkId dynamic-field' /><button type='button' class='btn btn-light btn-sm btn-sort-schedule me-2 text-dark'><i class='fas fa-sort'></i></button><button type='button' class='btn btn-danger btn-sm btn-delete btn-delete-link' data-hidden><i class='fas fa-minus'></i></button></td></tr>",
   );
-  initHidden($(".links tbody tr").last());
-  $(".links tbody tr").last().find(".linkType").addClass("is-invalid");
+  const $row = $(".links tbody tr").last();
+  initHidden($row);
+  $row.find(".linkId").val(newLinkId());
+  $row.find(".linkType").addClass("is-invalid");
+}
+// Link rows that are shown as buttons (the ones with a name), in order
+function namedLinkRows() {
+  return $(".links tbody tr").filter(function () {
+    return $(this).find(".linkName").val() !== "";
+  });
 }
 function addNewSchedule() {
   $(".schedule tbody").append(
@@ -402,33 +426,41 @@ function addNewSchedule() {
     .inputmask({ regex: "[0-2]\\d:[0-5]\\d", clearIncomplete: true });
   updateScheduleTargets();
 }
+// Rebuilds every schedule's target list from the current links. A schedule
+// whose link was deleted loses its target and is flagged as invalid.
 function updateScheduleTargets() {
-  $(".schedule select.targetAction").each(function () {
-    let sel = $(this);
-    let links = $(".links tbody tr").filter(function () {
-      return $(this).find(".linkName").val() !== "";
-    });
-    sel
-      .find("option")
-      .slice(links.length + 1)
-      .remove();
-    sel.change();
-    links.each(function (index) {
-      if (sel.find("option[value=" + index + "]").length === 0)
-        sel.append(
-          $("<option>", {
-            value: index,
-          }),
-        );
-      sel
-        .find("option[value=" + index + "]")
-        .text(
+  const links = namedLinkRows()
+    .map(function () {
+      return {
+        id: $(this).find(".linkId").val(),
+        label:
           $(this).find(".linkName").val() +
-            " - " +
-            $(this).find(".linkType option:selected").text(),
-        );
-    });
+          " - " +
+          $(this).find(".linkType option:selected").text(),
+      };
+    })
+    .get();
+  $(".schedule select.targetAction").each(function () {
+    const $sel = $(this);
+    const current = $sel.val();
+    $sel
+      .find("option")
+      .filter((_, option) => option.value !== "")
+      .remove();
+    for (const link of links) {
+      $sel.append($("<option>", { value: link.id, text: link.label }));
+    }
+    const kept = links.some((link) => link.id === current);
+    $sel.val(kept ? current : "");
+    if (current && !kept) $sel.change();
   });
+}
+// Schedules saved before link ids existed point at a link by its position
+// among the named links; convert those to the link's id.
+function migrateScheduleTarget(target) {
+  if (!/^\d+$/.test(String(target ?? ""))) return target;
+  const row = namedLinkRows().eq(Number(target));
+  return row.length ? row.find(".linkId").val() : "";
 }
 async function broadcastLoad() {
   var videos = 0;
@@ -468,26 +500,34 @@ async function broadcastLoad() {
     $("#lblGoHome").html(broadcastStrings.btnStillWatchingGoBack);
     $("#lblGoHome2").html(broadcastStrings.btnStillWatchingGoBack);
     try {
-      var studioFeatured = (
-        await getJson(
-          "https://b.jw-cdn.org/apis/mediator/v1/categories/" +
-            prefs.broadcastLang +
-            "/StudioFeatured?detailed=0&clientType=www",
-        )
-      ).category.media;
-      var latestVideos = (
-        await getJson(
-          "https://b.jw-cdn.org/apis/mediator/v1/categories/" +
-            prefs.broadcastLang +
-            "/LatestVideos?detailed=0&clientType=www",
-        )
-      ).category.media;
-      let allVideos = studioFeatured
-        .concat(latestVideos.filter((item) => !studioFeatured.includes(item)))
+      const studioFeatured =
+        (
+          await getJson(
+            "https://b.jw-cdn.org/apis/mediator/v1/categories/" +
+              prefs.broadcastLang +
+              "/StudioFeatured?detailed=0&clientType=www",
+          )
+        )?.category?.media ?? [];
+      const latestVideos =
+        (
+          await getJson(
+            "https://b.jw-cdn.org/apis/mediator/v1/categories/" +
+              prefs.broadcastLang +
+              "/LatestVideos?detailed=0&clientType=www",
+          )
+        )?.category?.media ?? [];
+      // De-duplicate by guid before keeping 16 (the two lists overlap, and
+      // they are separate objects, so an identity check never matched), and
+      // skip anything without a playable file
+      const seen = new Set();
+      const allVideos = [...studioFeatured, ...latestVideos]
+        .filter((item) => {
+          const playable = item?.files?.at(-1)?.progressiveDownloadURL;
+          if (!item?.guid || !playable || seen.has(item.guid)) return false;
+          seen.add(item.guid);
+          return true;
+        })
         .slice(0, 16);
-      allVideos = [
-        ...new Map(allVideos.map((item) => [item["guid"], item])).values(),
-      ];
       $(".featuredVideos > div:not(:first)").remove();
       for (var featuredVideo of allVideos) {
         videos++;
@@ -510,7 +550,10 @@ async function broadcastLoad() {
         });
         featuredVideoElement
           .find(".tile-cover")
-          .css("background-image", 'url("' + featuredVideo.images.pnr.lg + '")');
+          .css(
+            "background-image",
+            'url("' + (featuredVideo.images?.pnr?.lg ?? "") + '")',
+          );
         $(".featuredVideos").append(featuredVideoElement);
       }
       $(".featuredVideos > div").css(
@@ -554,14 +597,15 @@ function generateButtons() {
     const linkName = $(links[link]).find(".linkName").val();
     const bgColor = colors[link % colors.length];
 
-    // Collect link details safely
-    const linkDetails = $(links[link])
-      .find(".linkDetails input")
-      .map(function () {
-        return $(this).val();
-      })
-      .get()
-      .join(",");
+    // Collect link details safely (JSON, so a comma in a password survives)
+    const linkDetails = JSON.stringify(
+      $(links[link])
+        .find(".linkDetails input")
+        .map(function () {
+          return $(this).val();
+        })
+        .get(),
+    );
 
     // Button element
     const $button = $("<button>", {
@@ -575,8 +619,9 @@ function generateButtons() {
         display: "flex",
         backgroundColor: bgColor,
       })
-      // data attribute via attr()
-      .attr("data-link-details", linkDetails);
+      // data attributes via attr()
+      .attr("data-link-details", linkDetails)
+      .attr("data-link-id", $(links[link]).find(".linkId").val());
 
     // Keyboard label
     const $kbdWrapper = $("<div>").append(
@@ -687,6 +732,7 @@ function prefsInitialize() {
   if (savedSchedules.length > 0) {
     for (let schedule of savedSchedules) {
       addNewSchedule();
+      if (schedule.length > 2) schedule[2] = migrateScheduleTarget(schedule[2]);
       for (
         let schedulePart = 0;
         schedulePart < schedule.length;
@@ -729,10 +775,7 @@ function showConfirm(message) {
       cleanup();
     };
     const onKey = (e) => {
-      if (!supportKey(e)) return;
-      const key = isEscapeButton(e)
-        ? "escape"
-        : String(e.key || "").toLowerCase();
+      const key = shortcutLetter(e);
       if (key === "y") {
         e.preventDefault();
         onYes();
@@ -790,7 +833,8 @@ function processSettings() {
       buttonHeight(broadcastVideos);
       updateActionShortcuts();
       renderActionShortcutBadges();
-    });
+    })
+    .catch(console.error);
 }
 function updateActionShortcuts() {
   // Build list of visible actions with shortcut enabled, in priority order: Close, Settings, Remote, Shutdown
@@ -837,93 +881,74 @@ function renderActionShortcutBadges() {
         .show();
   }
 }
-function scheduleLoader() {
-  let d = new Date();
-  let schedules = [];
-  $(".schedule tbody tr")
+// Valid schedule rows from the Settings table, with the label of their target
+function readSchedules() {
+  return $(".schedule tbody tr")
     .filter(function () {
       return $(this).find(".is-invalid").length === 0;
     })
-    .each(function () {
-      let scheduledItem = {};
-      $(this)
-        .find("select, input")
-        .each(function () {
-          scheduledItem[
-            Array.from($(this).prop("classList"))
-              .filter((str) => new RegExp("trigger|target", "g").test(str))
-              .join("")
-          ] = $(this).val();
-        });
-      schedules.push(scheduledItem);
-    });
-  if (schedules.length > 0 && $("#home:visible").length > 0) {
-    for (var s = 0; s < schedules.length; s++) {
-      let schedule = schedules[s];
-      const sKey =
-        schedule.triggerDay +
-        "|" +
-        schedule.triggerTime +
-        "|" +
-        schedule.targetAction;
-
-      // Skip if already handled (run or skipped) in the last 12 hours
-      if (
-        scheduledActionInfo.items &&
-        scheduledActionInfo.items[sKey] &&
-        (d - scheduledActionInfo.items[sKey]) / 1000 / 60 / 60 < 12
-      )
-        continue;
-      // Skip if currently pending
-      if (
-        scheduledActionInfo.items &&
-        scheduledActionInfo.items[sKey] === "pending"
-      )
-        continue;
-
-      if (d.getDay() == schedule.triggerDay) {
-        let triggerTime = schedule.triggerTime.split(":");
-        let targetDate = new Date(d);
-        targetDate.setHours(triggerTime[0], triggerTime[1], 0, 0);
-        let timeToEvent = (targetDate - d) / 1000 / 60;
-
-        if (timeToEvent >= -105 && timeToEvent <= 30) {
-          console.log("[SCHEDULE] Triggering scheduled item: " + sKey);
-          if (!scheduledActionInfo.items) scheduledActionInfo.items = {};
-          scheduledActionInfo.items[sKey] = "pending";
-          $("#actionDesc").text(
-            $(".schedule tbody tr .targetAction")
-              .eq(s)
-              .find("option:selected")
-              .text(),
-          );
-          $("#overlayScheduledAction").data("sKey", sKey);
-          $("#overlayScheduledAction")
-            .stop()
-            .fadeIn()
-            .delay(10000)
-            .fadeOut(400, function () {
-              if (scheduledActionInfo.items[sKey] === "pending") {
-                $(".actions button").eq(schedule.targetAction).click();
-                scheduledActionInfo.items[sKey] = new Date();
-              } else if (scheduledActionInfo.items[sKey] === "skipped") {
-                scheduledActionInfo.items[sKey] = new Date();
-              }
-            });
-          let timeLeft = 10;
-          let downloadTimer = setInterval(function () {
-            if (timeLeft <= 0) clearInterval(downloadTimer);
-            $("#scheduledDelayProgress .progress-bar").css(
-              "width",
-              (10 - timeLeft + 1) * 10 + "%",
-            );
-            timeLeft -= 1;
-          }, 1000);
-        }
-      }
+    .map(function () {
+      return {
+        triggerDay: $(this).find(".triggerDay").val(),
+        triggerTime: $(this).find(".triggerTime").val(),
+        targetAction: $(this).find(".targetAction").val(),
+        label: $(this).find(".targetAction option:selected").text(),
+      };
+    })
+    .get();
+}
+// Every 15 s while the home screen shows: launch at most one due schedule
+// (see utils/schedule.js for the timing rules)
+function scheduleLoader() {
+  try {
+    if ($("#home:visible").length > 0) {
+      const now = new Date();
+      const { due, superseded } = pickDueSchedule(
+        readSchedules(),
+        now,
+        scheduledActionInfo.items,
+      );
+      // Other schedules in their window at the same time won't launch too
+      for (const key of superseded) scheduledActionInfo.items[key] = now;
+      if (due) startScheduledCountdown(due);
     }
+  } catch (err) {
+    console.error(err);
   }
   setTimeout(scheduleLoader, 15000);
+}
+// Shows the 10 s countdown, then clicks the target link's button unless the
+// countdown was cancelled
+function startScheduledCountdown({ schedule, key }) {
+  console.log("[SCHEDULE] Triggering scheduled item: " + key);
+  scheduledActionInfo.items[key] = { pending: true, since: new Date() };
+  $("#actionDesc").text(schedule.label);
+  const $overlay = $("#overlayScheduledAction");
+  $overlay.data("sKey", key);
+  $("#scheduledDelayProgress .progress-bar").css("width", "0%");
+  $overlay
+    .stop(true)
+    .fadeIn()
+    .delay(10000)
+    .fadeOut(400, function () {
+      if (!scheduledActionInfo.items[key]?.pending) return; // cancelled
+      scheduledActionInfo.items[key] = new Date();
+      $(".actions button")
+        .filter(function () {
+          return $(this).attr("data-link-id") === schedule.targetAction;
+        })
+        .first()
+        .click();
+    });
+  let timeLeft = 10;
+  const countdownTimer = setInterval(function () {
+    if (timeLeft <= 0) clearInterval(countdownTimer);
+    $("#scheduledDelayProgress .progress-bar").css(
+      "width",
+      (10 - timeLeft + 1) * 10 + "%",
+    );
+    timeLeft -= 1;
+  }, 1000);
 }
 function toggleScreen(screen, action = "") {
   var visible = $("#" + screen).is(":visible");
@@ -980,12 +1005,11 @@ $(".btnSettings, #btnSettings").on("click", function () {
   toggleScreen("overlaySettings");
 });
 $("#overlayScheduledAction button").on("click", function () {
-  $("#overlayScheduledAction").stop().fadeOut();
+  // stop(true) drops the queued fadeOut whose callback would launch the link
+  $("#overlayScheduledAction").stop(true).fadeOut();
   const sKey = $("#overlayScheduledAction").data("sKey");
-  if (sKey) {
-    if (!scheduledActionInfo.items) scheduledActionInfo.items = {};
-    scheduledActionInfo.items[sKey] = "skipped";
-  }
+  // Cancelled counts as handled: it won't fire again for 12 hours
+  if (sKey) scheduledActionInfo.items[sKey] = new Date();
 });
 $(
   "#overlaySettings input:not(.dynamic-field), #overlaySettings select:not(.dynamic-field)",
@@ -1031,7 +1055,12 @@ $("#btnShutdown").on("click", function () {
     "confirmShutdown",
     (prefs.labelShutdown || "Shutdown").toLowerCase(),
     () => {
-      launcher.powerOff();
+      launcher
+        .powerOff()
+        .then((ok) => {
+          if (!ok) console.error("The computer refused to shut down");
+        })
+        .catch(console.error);
     },
   );
 });
@@ -1078,9 +1107,11 @@ $("#btnGoHome, #btnGoHome2").on("click", function () {
   toggleScreen("videos", "hide");
   setShortcutScope("home");
 });
+// Bound to .tile-cover only: its inner .tile-shade is also a .flex-column, so a
+// broader selector ran this twice per click (once without the tile's data)
 $(".streamingVideos").on(
   "click",
-  ".flex-column:not(.lblGoHome2)",
+  ".tile-cover",
   async function () {
     try {
       toggleScreen("overlayPleaseWait", "show");
@@ -1169,8 +1200,17 @@ $(".streamingVideos").on(
     }
   },
 );
+// The connection details generateButtons() stored on a link button
+function linkDetailsOf(button) {
+  try {
+    const details = JSON.parse($(button).attr("data-link-details") || "[]");
+    return Array.isArray(details) ? details : [];
+  } catch {
+    return [];
+  }
+}
 $(".actions").on("click", ".btn-zoom", function () {
-  let linkDetails = $(this).data("link-details").split(",");
+  let linkDetails = linkDetailsOf(this);
   launcher
     .openZoom(linkDetails[0], linkDetails[1], prefs.username)
     .catch(console.error);
@@ -1191,6 +1231,8 @@ $(".actions").on("click", ".btn-zoom", function () {
   }, 1000);
   $("#overlayPleaseWait").fadeIn().delay(15000).fadeOut();
 });
+// HTTP statuses meaning JW Stream refused the share link (not a temporary error)
+const STREAM_LINK_REJECTED = new Set([400, 401, 403, 404, 410]);
 $(".actions").on("click", ".btn-stream", async function () {
   // Ensure we are in the videos overlay (streaming list view)
   $("#videos>div").hide();
@@ -1199,9 +1241,7 @@ $(".actions").on("click", ".btn-stream", async function () {
   toggleScreen("overlayPleaseWait", "show");
   try {
     $(".streamingVideos > div:not(:first)").remove();
-    let linkTokenRaw = decodeURIComponent(
-      $(this).data("link-details").split(",")[0],
-    );
+    let linkTokenRaw = decodeURIComponent(linkDetailsOf(this)[0] || "");
     let linkToken = linkTokenRaw.split("/").slice(-1)[0];
     console.log("Creating axios client for link token: ", linkToken);
     const loginRes = await axios.post(
@@ -1405,14 +1445,25 @@ $(".actions").on("click", ".btn-stream", async function () {
     toggleScreen("videos");
     setShortcutScope("streaming");
   } catch (err) {
-    let badLink = $(this).data("link-details");
-    $(".streamUrl")
-      .filter(function () {
-        return $(this).val() === badLink;
-      })
-      .addClass("is-invalid");
-    toggleScreen("overlaySettings", "show");
     console.error(err);
+    $("#loadingProgress .progress-bar")
+      .css("width", "0%")
+      .closest("div.align-self-center")
+      .hide();
+    if (STREAM_LINK_REJECTED.has(err?.response?.status)) {
+      // The share link itself was refused: flag it in Settings
+      const badLink = linkDetailsOf(this)[0];
+      $(".streamUrl")
+        .filter(function () {
+          return $(this).val() === badLink;
+        })
+        .addClass("is-invalid");
+      toggleScreen("overlaySettings", "show");
+    } else {
+      // Network drop or server error: temporary, so go back home (where
+      // scheduled launches keep being checked) instead of opening Settings
+      toggleScreen("overlayPleaseWait", "hide");
+    }
   }
 });
 launcher.onQuickSupportProgress((percent) => {
@@ -1462,7 +1513,7 @@ $(".btn-sort-schedules").on("click", function () {
     .sort(comparer(1, true))
     .sort(comparer(0, true))
     .forEach((tr) => table.appendChild(tr));
-  $(".schedule tbody input, .schedule tbody schedule").last().change();
+  $(".schedule tbody input, .schedule tbody select").last().change();
 });
 let eventSrcElem, sourceRow;
 $(".links tbody, .schedule tbody")

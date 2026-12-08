@@ -1,7 +1,57 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const { isEscapeButton, supportKey } = require("../utils/shortcuts");
+const {
+  isEscapeButton,
+  shortcutLetter,
+  supportKey,
+} = require("../utils/shortcuts");
+
+// A keyup event with no modifiers unless overridden
+const key = (props) => ({
+  ctrlKey: false,
+  metaKey: false,
+  shiftKey: false,
+  altKey: false,
+  isComposing: false,
+  ...props,
+});
+
+// Each case: [description, keyup event properties, expected shortcutLetter]
+const SHORTCUT_CASES = [
+  // Latin layouts use the typed letter, wherever the key physically is
+  ["QWERTY a", { key: "a", code: "KeyA" }, "a"],
+  ["upper-case letter", { key: "B", code: "KeyB" }, "b"],
+  ["AZERTY a (QWERTY Q position)", { key: "a", code: "KeyQ" }, "a"],
+  ["QWERTZ z (QWERTY Y position)", { key: "z", code: "KeyY" }, "z"],
+  // Non-Latin layouts fall back to the physical key
+  ["Russian", { key: "ф", code: "KeyA" }, "a"],
+  ["Greek", { key: "α", code: "KeyA" }, "a"],
+  ["Hebrew", { key: "ש", code: "KeyA" }, "a"],
+  // Escape
+  ["Escape", { key: "Escape", code: "Escape" }, "escape"],
+  ["legacy Esc", { key: "Esc", code: "Escape" }, "escape"],
+  // Modifiers
+  ["Alt/Option", { key: "z", code: "KeyZ", altKey: true }, null],
+  ["macOS Option dead key", { key: "Dead", code: "KeyE", altKey: true }, null],
+  ["Windows AltGr (Ctrl+Alt)", { key: "€", code: "KeyE", ctrlKey: true, altKey: true }, null],
+  ["Shift", { key: "A", code: "KeyA", shiftKey: true }, null],
+  ["Meta", { key: "a", code: "KeyA", metaKey: true }, null],
+  ["Shift+Escape", { key: "Escape", code: "Escape", shiftKey: true }, null],
+  // Dead keys and IME composition
+  ["dead key", { key: "Dead", code: "BracketLeft" }, null],
+  ["IME process key", { key: "Process", code: "KeyK" }, null],
+  ["IME composing", { key: "k", code: "KeyK", isComposing: true }, null],
+  // Non-letter keys
+  ["digit", { key: "1", code: "Digit1" }, null],
+  ["Enter", { key: "Enter", code: "Enter" }, null],
+  ["Space", { key: " ", code: "Space" }, null],
+  ["accented letter on a digit key", { key: "é", code: "Digit2" }, null],
+  ["arrow", { key: "ArrowLeft", code: "ArrowLeft" }, null],
+  // Incomplete events
+  ["no code", { key: "a" }, "a"],
+  ["no key or code", { key: undefined, code: undefined }, null],
+];
 
 test("isEscapeButton matches Escape and Esc", () => {
   assert.equal(isEscapeButton({ key: "Escape" }), true);
@@ -9,24 +59,16 @@ test("isEscapeButton matches Escape and Esc", () => {
   assert.equal(isEscapeButton({ key: "Enter" }), false);
 });
 
-test("supportKey accepts letters without modifiers", () => {
-  assert.equal(
-    supportKey({ key: "a", code: "KeyA", ctrlKey: false, metaKey: false, shiftKey: false }),
-    true,
-  );
-  assert.equal(
-    supportKey({ key: "Escape", code: "Escape", ctrlKey: false, metaKey: false, shiftKey: false }),
-    true,
-  );
-});
+for (const [description, props, expected] of SHORTCUT_CASES) {
+  test(`shortcutLetter: ${description}`, () => {
+    assert.equal(shortcutLetter(key(props)), expected);
+  });
 
-test("supportKey rejects modifier combinations and unsupported keys", () => {
-  assert.equal(
-    supportKey({ key: "a", code: "KeyA", ctrlKey: true, metaKey: false, shiftKey: false }),
-    false,
-  );
-  assert.equal(
-    supportKey({ key: "1", code: "Digit1", ctrlKey: false, metaKey: false, shiftKey: false }),
-    false,
-  );
+  test(`supportKey agrees with shortcutLetter: ${description}`, () => {
+    assert.equal(supportKey(key(props)), expected !== null);
+  });
+}
+
+test("shortcutLetter tolerates a missing event", () => {
+  assert.equal(shortcutLetter(undefined), null);
 });

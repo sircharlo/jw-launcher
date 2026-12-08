@@ -41,7 +41,6 @@
     "inputmask": "^5.0.10",
     "jquery": "^4.1.0",
     "path": "^0.12.7",
-    "power-control": "^1.0.0",
     "select2": "^4.2.0"
   },
   "description": "Launch Zoom meetings, JW Broadcasting and JW Stream programs, and remote assistance with one click",

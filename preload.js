@@ -16,7 +16,8 @@ contextBridge.exposeInMainWorld("launcher", {
     ipcRenderer.invoke("zoom:join", meetingId, password, name),
   openReleasesPage: () => ipcRenderer.send("shell:openReleasesPage"),
   runQuickSupport: () => ipcRenderer.invoke("quickSupport:run"),
-  powerOff: () => ipcRenderer.send("power:off"),
+  // Resolves to false if the system refused to shut down
+  powerOff: () => ipcRenderer.invoke("power:off"),
   quit: () => ipcRenderer.send("app:quit"),
   autoUpdate: () => ipcRenderer.send("autoUpdate"),
   onHideThenShow: listen("hideThenShow"),

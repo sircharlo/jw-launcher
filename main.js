@@ -132,6 +132,39 @@ function writeFileAtomic(file, data) {
     fs.rmSync(tmp, { force: true });
   }
 }
+const PREFS_FILE_FILTERS = [
+  { name: "JW Launcher settings", extensions: ["json"] },
+];
+// Keys every exported settings file has, to reject unrelated JSON files
+const PREFS_MARKER_KEYS = ["linkArray", "scheduleArray", "username"];
+// Replaces prefs.json with a file the user picks (typically one made with
+// Export settings on another computer), then reloads the window so the new
+// settings take effect. Resolves to "imported", "canceled" or "invalid".
+async function importPrefs() {
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+    properties: ["openFile"],
+    filters: PREFS_FILE_FILTERS,
+  });
+  if (canceled || !filePaths?.length) return "canceled";
+  let imported;
+  try {
+    imported = JSON.parse(fs.readFileSync(filePaths[0], "utf8"));
+  } catch (e) {
+    console.error("Could not read the settings file:", e);
+    return "invalid";
+  }
+  const isPrefs =
+    !!imported &&
+    typeof imported === "object" &&
+    !Array.isArray(imported) &&
+    PREFS_MARKER_KEYS.some((key) => key in imported);
+  if (!isPrefs) return "invalid";
+  writeFileAtomic(prefsFile, JSON.stringify(imported, null, 2));
+  setImmediate(() => {
+    if (win && !win.isDestroyed()) win.webContents.reload();
+  });
+  return "imported";
+}
 function runCommand(command, args) {
   return new Promise((resolve, reject) => {
     execFile(command, args, (err) => {
@@ -208,23 +241,28 @@ function registerIpc() {
   handle("prefs:read", () =>
     fs.existsSync(prefsFile) ? fs.readFileSync(prefsFile, "utf8") : null,
   );
-  on("prefs:write", (_event, json) => {
-    if (typeof json !== "string") return;
+  // Resolves to false when the file could not be written
+  handle("prefs:write", (_event, json) => {
+    if (typeof json !== "string") return false;
     try {
       writeFileAtomic(prefsFile, json);
+      return true;
     } catch (e) {
       console.error(e);
+      return false;
     }
   });
   handle("prefs:export", async (_event, json) => {
     if (typeof json !== "string") return false;
     const { canceled, filePath } = await dialog.showSaveDialog(win, {
       defaultPath: "prefs.json",
+      filters: PREFS_FILE_FILTERS,
     });
     if (canceled || !filePath) return false;
     fs.writeFileSync(filePath, json);
     return true;
   });
+  handle("prefs:import", () => importPrefs());
   on("app:setOpenAtLogin", (_event, openAtLogin) => {
     setOpenAtLogin(!!openAtLogin);
   });

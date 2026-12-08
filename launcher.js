@@ -1,5 +1,6 @@
 // Globals: $ (jQuery), axios, shortcutLetter (utils/shortcuts.js),
-// pickDueSchedule/isValidTime/scheduleKey (utils/schedule.js)
+// pickDueSchedule/isValidTime/scheduleKey (utils/schedule.js),
+// isValidZoomId/formatZoomId/plainText/shortBroadcastTitle (utils/links.js)
 // and launcher (preload.js), the only bridge to the main process
 
 // The CSP blocks style attributes, so elements start hidden via [data-hidden].
@@ -12,6 +13,63 @@ function initHidden($root) {
     .removeAttr("data-hidden");
 }
 initHidden($(document.body));
+
+// Text under the wait overlay's icon
+function setWaitMessage(message) {
+  $("#pleaseWaitMessage").text(message || "Please wait…");
+}
+
+// The progress bar on the wait overlay; null hides it
+function setLoadingProgress(percent) {
+  const visible = percent !== null && percent !== undefined;
+  $("#loadingProgress .progress-bar").css("width", (visible ? percent : 0) + "%");
+  $("#loadingProgress").parent().toggle(visible);
+}
+
+// Tells the user something failed, above every screen and overlay
+let noticeTimer = null;
+function showNotice(message) {
+  console.warn("[NOTICE] " + message);
+  $("#noticeText").text(message);
+  $("#notice").stop(true, true).fadeIn("fast");
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => $("#notice").fadeOut(), 10000);
+}
+$("#noticeClose").on("click", () => {
+  clearTimeout(noticeTimer);
+  $("#notice").fadeOut("fast");
+});
+
+// Briefly shows "Saved" (or another confirmation) next to Go back
+function flashSaved(text = "Saved") {
+  $("#savedIndicatorText").text(text);
+  $("#savedIndicator").stop(true, true).fadeIn("fast").delay(2000).fadeOut();
+}
+
+// prefs.json is written with its keys sorted, so it diffs cleanly
+function prefsJson() {
+  return JSON.stringify(
+    Object.fromEntries(
+      Object.keys(prefs)
+        .sort((a, b) => a.localeCompare(b, "en"))
+        .map((key) => [key, prefs[key]]),
+    ),
+    null,
+    2,
+  );
+}
+function savePrefs({ quiet = false } = {}) {
+  launcher
+    .writePrefs(prefsJson())
+    .then((ok) => {
+      if (!ok) showNotice("Your settings could not be saved.");
+      else if (!quiet) flashSaved();
+    })
+    .catch((err) => {
+      console.error(err);
+      showNotice("Your settings could not be saved.");
+    });
+}
 
 //          green        pink         blue         deeporange   purple       yellow        cyan        brown
 const colors = [
@@ -31,9 +89,15 @@ let prefs = {};
 // Map of action key -> jQuery button selector for advanced actions (Shutdown/Remote/Settings/Close)
 let actionShortcutMap = new Map();
 
+// After this long offline, offer a way out (the app is useless without internet)
+const OFFLINE_QUIT_DELAY_MS = 10000;
+let offlineQuitTimer = null;
 // Use axios default adapter selection (XHR in renderer, HTTP in Node)
 function checkInternet(online) {
   if (online) {
+    clearTimeout(offlineQuitTimer);
+    offlineQuitTimer = null;
+    $("#btnOfflineQuit").hide();
     $("#overlayInternetCheck").fadeIn("fast", () => {
       $("#overlayInternetFail").stop().hide();
     });
@@ -42,6 +106,9 @@ function checkInternet(online) {
     $("#overlayInternetFail").fadeIn("fast", () => {
       $("#overlayInternetCheck").stop().hide();
     });
+    offlineQuitTimer ??= setTimeout(() => {
+      $("#btnOfflineQuit").fadeIn();
+    }, OFFLINE_QUIT_DELAY_MS);
     setTimeout(updateOnlineStatus, 1000);
   }
 }
@@ -54,17 +121,18 @@ const updateOnlineStatus = async () => {
   }
   checkInternet(online);
 };
-updateOnlineStatus();
+updateOnlineStatus().catch(console.error);
+$("#btnOfflineQuit").on("click", () => launcher.quit());
 launcher.onHideThenShow((message) => {
   $("#overlay" + message[1]).fadeIn(400, () => {
     $("#overlay" + message[0]).hide();
   });
 });
 launcher.onUpdateDownloadProgress((message) => {
-  const dotsDone = Math.floor(Number.parseFloat(message[0]) / 10);
-  $("#updatePercent i:nth-of-type(" + dotsDone + ")")
-    .addClass("fa-circle text-primary")
-    .removeClass("fa-dot-circle");
+  const percent = Math.min(100, Math.max(0, Number(message[0]) || 0));
+  $("#updateProgress .progress-bar")
+    .css("width", percent + "%")
+    .attr("aria-valuenow", Math.round(percent));
 });
 launcher.onMacUpdate(() => {
   $("#btn-mac-update")
@@ -97,14 +165,15 @@ $(".links tbody").on("change", "input, select", function () {
   $(".links tbody input:visible, .links tbody select:visible")
     .removeClass("is-invalid")
     .filter(function () {
-      return !this.value;
+      return (
+        !this.value ||
+        ($(this).hasClass("zoomId") && !isValidZoomId(this.value))
+      );
     })
     .addClass("is-invalid");
-  $(this)
-    .closest("tr")
-    .find(".btn-delete-link")
-    .toggle($(this).closest("tr").find(".linkType").val() !== "");
   updateScheduleTargets();
+  // Rows being restored at startup are briefly invalid; don't react to that
+  if (!$(this).hasClass("initializing")) validateSettings();
 });
 // Each startup step is isolated so that one failure (jw-cdn down, unreadable
 // or corrupt prefs, ...) can never leave the app stuck on the wait overlay.
@@ -115,9 +184,11 @@ async function goAhead() {
     console.error(err);
   }
   let prefsOk = true;
+  let firstRun = false;
   try {
     const savedPrefs = await launcher.readPrefs();
-    if (savedPrefs !== null) {
+    firstRun = savedPrefs === null;
+    if (!firstRun) {
       const parsed = JSON.parse(savedPrefs);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
         throw new Error("prefs.json does not contain an object");
@@ -142,7 +213,13 @@ async function goAhead() {
     console.error(err);
   }
   $("#overlayPleaseWait").fadeOut();
-  if (!prefsOk) toggleScreen("overlaySettings", "show");
+  $("#welcomeAlert").toggle(firstRun);
+  if (!prefsOk) {
+    showNotice(
+      "Your settings file could not be read. Please check your settings.",
+    );
+  }
+  if (firstRun || !prefsOk) toggleScreen("overlaySettings", "show");
   // Initialize scoped keyboard shortcuts on first load
   setShortcutScope("home");
   scheduleLoader();
@@ -164,7 +241,14 @@ function setShortcutScope(scope) {
   currentKeyHandler = function (event) {
     // "a".."z" or "escape"; null for anything that isn't a shortcut
     const key = shortcutLetter(event);
-    if (key === null || $("#overlayPleaseWait").is(":visible")) return;
+    if (key === null) return;
+    // Esc cancels a scheduled launch's countdown
+    if (key === "escape" && $("#overlayScheduledAction").is(":visible")) {
+      event.preventDefault();
+      $("#btnCancelScheduled").click();
+      return;
+    }
+    if ($("#overlayPleaseWait").is(":visible")) return;
     // If any overlay other than videos/video player is visible, ignore shortcuts
     if ($(".overlay:visible").not("#videos, #videoPlayer").length > 0) return;
 
@@ -211,7 +295,7 @@ function setShortcutScope(scope) {
           const idx = key.codePointAt(0) - 97;
           if (idx >= 0) {
             event.preventDefault();
-            $(".featuredVideos > div > div").eq(idx).click();
+            $(".featuredVideos .tile").eq(idx).click();
           }
         }
         break;
@@ -226,7 +310,7 @@ function setShortcutScope(scope) {
           const idx = key.codePointAt(0) - 97;
           if (idx >= 0) {
             event.preventDefault();
-            $(".streamingVideos > div > div").eq(idx).click();
+            $(".streamingVideos .tile").eq(idx).click();
           }
         }
         break;
@@ -267,6 +351,10 @@ $(".links tbody").on("change", ".streamUrl", function () {
   val = val.replace("https://fle.stream.jw.org/", "");
   $(this).val(val);
 });
+// Shown the way Zoom groups meeting IDs; validity is checked on the digits
+$(".links tbody").on("change", ".zoomId", function () {
+  $(this).val(formatZoomId($(this).val()));
+});
 // .linkId is included because it is the row's last input, which is what the
 // drag-and-drop handler fires "change" on after a reorder
 $(".links tbody").on("change", ".linkName, .linkDetails input, .linkId", function () {
@@ -295,19 +383,13 @@ $(".links tbody").on("change", ".linkType", function () {
     thisRow
       .find(".linkDetails")
       .append(
-        "<div class='input-group input-group-sm'><span class='input-group-text'>ID</span><input type='text' class='form-control form-control-sm zoomId dynamic-field' placeholder='Zoom meeting ID' /><span class='input-group-text'>Password</span><input type='text' class='form-control form-control-sm zoomPassword dynamic-field' placeholder='Zoom meeting password' /></div>",
-      );
-    thisRow
-      .find(".zoomId")
-      .inputmask(
-        ["999 999 999", "999 999 9999", "999 999 9999 9", "999 999 9999 99"],
-        { clearIncomplete: true },
+        "<div class='input-group'><span class='input-group-text'>ID</span><input type='text' inputmode='numeric' class='form-control zoomId dynamic-field' placeholder='123 456 7890' aria-label='Zoom meeting ID (9 to 12 digits)' /><span class='input-group-text'>Passcode</span><input type='text' class='form-control zoomPassword dynamic-field' placeholder='Zoom passcode' aria-label='Zoom meeting passcode' /></div>",
       );
   } else if (linkType === "stream") {
     thisRow
       .find(".linkDetails")
       .append(
-        "<div class='input-group input-group-sm'><span class='input-group-text'>https://fle.stream.jw.org/</span><input type='text' class='form-control form-control-sm streamUrl dynamic-field' placeholder='t/ABCDEFGHIJKLOMNOPQRSTUVWXYZ' /></div>",
+        "<div class='input-group'><span class='input-group-text'>https://fle.stream.jw.org/</span><input type='text' class='form-control streamUrl dynamic-field' placeholder='t/ABCDEFGHIJKLOMNOPQRSTUVWXYZ' aria-label='JW Stream share link' /></div>",
       );
   }
   thisRow.find("input:not(.linkId)").addClass("is-invalid");
@@ -382,8 +464,18 @@ async function languageRefresh() {
       languageRefresh().catch(console.error);
     }, LANGUAGE_RETRY_MS);
   }
+  initLanguageSelect();
+}
+// JW Broadcasting is optional: clearing the language hides its button
+function initLanguageSelect() {
   ensureLanguageOption(prefs.broadcastLang);
-  $select.val(prefs.broadcastLang || "").select2({ width: "100%" });
+  $("#broadcastLang")
+    .val(prefs.broadcastLang || "")
+    .select2({
+      width: "100%",
+      allowClear: true,
+      placeholder: "None (hide JW Broadcasting)",
+    });
 }
 // Make sure the saved language stays selected even when the list is missing it
 function ensureLanguageOption(code) {
@@ -401,9 +493,21 @@ function ensureLanguageOption(code) {
 function newLinkId() {
   return "l" + crypto.randomUUID().replaceAll("-", "").slice(0, 12);
 }
+// Drag handle, move up/down and delete buttons, shared by links and schedules.
+// Delete is always shown, so a row added by mistake can be removed.
+function rowControls(deleteLabel, deleteClass) {
+  return (
+    "<span class='drag-handle' aria-hidden='true' title='Drag to reorder'><i class='fas fa-grip-vertical'></i></span>" +
+    "<button type='button' class='btn btn-outline-secondary btn-move me-1' data-move='up' aria-label='Move up' title='Move up'><i class='fas fa-arrow-up' aria-hidden='true'></i></button>" +
+    "<button type='button' class='btn btn-outline-secondary btn-move me-1' data-move='down' aria-label='Move down' title='Move down'><i class='fas fa-arrow-down' aria-hidden='true'></i></button>" +
+    `<button type='button' class='btn btn-outline-danger btn-delete ${deleteClass}' aria-label='${deleteLabel}' title='${deleteLabel}'><i class='fas fa-trash-alt' aria-hidden='true'></i></button>`
+  );
+}
 function addNewLink() {
   $(".links tbody").append(
-    "<tr draggable='true'><td><select class='form-select form-select-sm linkType dynamic-field'><option value='' hidden>Select a type</option><option value='zoom'>Zoom</option><option value='stream'>JW Stream</option></select></td><td><input type='text' class='form-control form-control-sm linkName dynamic-field' data-hidden placeholder='Enter a meaningful description' /></td><td><div class='linkDetails input-group'></div></td><td class='text-end'><input type='hidden' class='linkId dynamic-field' /><button type='button' class='btn btn-light btn-sm btn-sort-schedule me-2 text-dark'><i class='fas fa-sort'></i></button><button type='button' class='btn btn-danger btn-sm btn-delete btn-delete-link' data-hidden><i class='fas fa-minus'></i></button></td></tr>",
+    "<tr draggable='true'><td><select class='form-select linkType dynamic-field' aria-label='Link type'><option value='' hidden>Choose a type</option><option value='zoom'>Zoom</option><option value='stream'>JW Stream</option></select></td><td><input type='text' class='form-control linkName dynamic-field' data-hidden placeholder='e.g. Midweek meeting' aria-label='Button label' /></td><td><div class='linkDetails input-group'></div></td><td class='text-end text-nowrap'><input type='hidden' class='linkId dynamic-field' />" +
+      rowControls("Delete this link", "btn-delete-link") +
+      "</td></tr>",
   );
   const $row = $(".links tbody tr").last();
   initHidden($row);
@@ -418,12 +522,10 @@ function namedLinkRows() {
 }
 function addNewSchedule() {
   $(".schedule tbody").append(
-    "<tr draggable='true'><td><select class='form-select form-select-sm triggerDay dynamic-field is-invalid'><option value='' hidden></option><option value='1'>Monday</option><option value='2'>Tuesday</option><option value='3'>Wednesday</option><option value='4'>Thursday</option><option value='5'>Friday</option><option value='6'>Saturday</option><option value='0'>Sunday</option></select></td><td><input type='text' class='form-control form-control-sm triggerTime dynamic-field is-invalid' /></td><td><select class='form-select form-select-sm targetAction dynamic-field is-invalid'><option value='' hidden></option></select></td><td class='text-end'><button type='button' class='btn btn-light btn-sm btn-sort-schedule me-2 text-dark'><i class='fas fa-sort'></i></button><button type='button' class='btn btn-danger btn-sm btn-delete btn-delete-schedule'><i class='fas fa-minus'></i></button></td></tr>",
+    "<tr draggable='true'><td><select class='form-select triggerDay dynamic-field is-invalid' aria-label='Day'><option value='' hidden>Choose a day</option><option value='1'>Monday</option><option value='2'>Tuesday</option><option value='3'>Wednesday</option><option value='4'>Thursday</option><option value='5'>Friday</option><option value='6'>Saturday</option><option value='0'>Sunday</option></select></td><td><input type='time' class='form-control triggerTime dynamic-field is-invalid' aria-label='Time' /></td><td><select class='form-select targetAction dynamic-field is-invalid' aria-label='Link to open'><option value='' hidden>Choose a link</option></select></td><td class='text-end text-nowrap'>" +
+      rowControls("Delete this schedule", "btn-delete-schedule") +
+      "</td></tr>",
   );
-  $(".schedule tbody tr")
-    .last()
-    .find(".triggerTime")
-    .inputmask({ regex: "[0-2]\\d:[0-5]\\d", clearIncomplete: true });
   updateScheduleTargets();
 }
 // Rebuilds every schedule's target list from the current links. A schedule
@@ -462,116 +564,114 @@ function migrateScheduleTarget(target) {
   const row = namedLinkRows().eq(Number(target));
   return row.length ? row.find(".linkId").val() : "";
 }
+const JW_CDN = "https://b.jw-cdn.org/apis/mediator/v1/";
 async function broadcastLoad() {
-  var videos = 0;
-  if (prefs.broadcastLang) {
-    let req = await getJson(
-      "https://b.jw-cdn.org/apis/mediator/v1/translations/" +
-        prefs.broadcastLang,
-    );
+  let videos = 0;
+  const lang = prefs.broadcastLang;
+  if (lang) {
+    const req = await getJson(JW_CDN + "translations/" + lang);
     // Fall back to English labels if the translations can't be fetched
     broadcastStrings = {
       ttlHome: "JW Broadcasting",
       btnStillWatchingGoBack: "Go back",
-      ...req?.translations?.[prefs.broadcastLang],
+      ...req?.translations?.[lang],
     };
-    $("#broadcast1button")
-      .css(
-        "background-color",
-        colors[
-          $(
-            $(".links tbody tr").filter(function () {
-              return $(this).find(".linkName").val() !== "";
-            }).length % colors.length,
-          )
-        ],
-      )
-      .html(
-        "<div><kbd>" +
-          String.fromCharCode(
-            $(".links tbody tr").filter(function () {
-              return $(this).find(".linkName").val() !== "";
-            }).length + 65,
-          ) +
-          "</kbd></div><div class='align-items-center flex-fill flex'>" +
-          broadcastStrings.ttlHome +
-          "</div>",
-      );
-    $("#lblGoHome").html(broadcastStrings.btnStillWatchingGoBack);
-    $("#lblGoHome2").html(broadcastStrings.btnStillWatchingGoBack);
-    try {
-      const studioFeatured =
-        (
-          await getJson(
-            "https://b.jw-cdn.org/apis/mediator/v1/categories/" +
-              prefs.broadcastLang +
-              "/StudioFeatured?detailed=0&clientType=www",
-          )
-        )?.category?.media ?? [];
-      const latestVideos =
-        (
-          await getJson(
-            "https://b.jw-cdn.org/apis/mediator/v1/categories/" +
-              prefs.broadcastLang +
-              "/LatestVideos?detailed=0&clientType=www",
-          )
-        )?.category?.media ?? [];
-      // De-duplicate by guid before keeping 16 (the two lists overlap, and
-      // they are separate objects, so an identity check never matched), and
-      // skip anything without a playable file
-      const seen = new Set();
-      const allVideos = [...studioFeatured, ...latestVideos]
-        .filter((item) => {
-          const playable = item?.files?.at(-1)?.progressiveDownloadURL;
-          if (!item?.guid || !playable || seen.has(item.guid)) return false;
-          seen.add(item.guid);
-          return true;
-        })
-        .slice(0, 16);
-      $(".featuredVideos > div:not(:first)").remove();
-      for (var featuredVideo of allVideos) {
-        videos++;
-        var featuredVideoElement = $(
-          "<div class='mt-0 pt-2'><div class='flex-column flex-fill h-100 rounded flex tile-cover' data-url='" +
-            featuredVideo.files.slice(-1)[0].progressiveDownloadURL +
-            "'><div class='flex-column flex-fill p-2 flex tile-shade'><div><h5 class='kbd'><kbd class='tile-key'>" +
-            String.fromCharCode(65 + videos) +
-            "</kbd></h5></div><div class='align-items-center flex-fill flex-row flex'><h5 class='tile-text'>" +
-            featuredVideo.title +
-            "</h5></div></div></div></div>",
-        ).click(function () {
-          $("#videoPlayer")
-            .append("<video controls autoplay></video>")
-            .fadeIn();
-          $("#videoPlayer video").append(
-            "<source src='" + $(this).find("div").data("url") + "' / >",
-          );
-          setShortcutScope("player");
-        });
-        featuredVideoElement
-          .find(".tile-cover")
-          .css(
-            "background-image",
-            'url("' + (featuredVideo.images?.pnr?.lg ?? "") + '")',
-          );
-        $(".featuredVideos").append(featuredVideoElement);
-      }
-      $(".featuredVideos > div").css(
-        "height",
-        100 / Math.ceil($(".featuredVideos > div").length / 5) + "%",
-      );
-    } catch (err) {
-      console.error(
-        "[ERROR] https://b.jw-cdn.org/apis/mediator/v1/categories/" +
-          prefs.broadcastLang +
-          "/StudioFeatured?detailed=0&clientType=www",
-      );
-    }
-    $("#broadcast1button")
-      .parent()
-      .toggle(videos > 0);
+    renderBroadcastButton();
+    $("#lblGoHome, #lblGoHome2").text(
+      plainText(broadcastStrings.btnStillWatchingGoBack) || "Go back",
+    );
+    videos = await loadFeaturedVideos(lang);
   }
+  // Hidden without a language, and when no video could be loaded
+  $("#broadcast1button")
+    .parent()
+    .toggle(videos > 0);
   return videos;
+}
+// The JW Broadcasting button comes after the link buttons, in the next colour
+function renderBroadcastButton() {
+  const position = namedLinkRows().length;
+  const label =
+    prefs.labelBroadcast?.trim() ||
+    shortBroadcastTitle(broadcastStrings.ttlHome);
+  $("#broadcast1button")
+    .css("background-color", colors[position % colors.length])
+    .empty()
+    .append(
+      $("<div>").append($("<kbd>").text(String.fromCodePoint(65 + position))),
+      $("<span>").addClass("link-label").text(label),
+    );
+}
+// Fills the JW Broadcasting screen; returns how many videos it shows
+async function loadFeaturedVideos(lang) {
+  const [featured, latest] = await Promise.all([
+    getJson(`${JW_CDN}categories/${lang}/StudioFeatured?detailed=0&clientType=www`),
+    getJson(`${JW_CDN}categories/${lang}/LatestVideos?detailed=0&clientType=www`),
+  ]);
+  // De-duplicate by guid before keeping 16 (the two lists overlap, and
+  // they are separate objects, so an identity check never matched), and
+  // skip anything without a playable file
+  const seen = new Set();
+  const allVideos = [
+    ...(featured?.category?.media ?? []),
+    ...(latest?.category?.media ?? []),
+  ]
+    .filter((item) => {
+      const playable = item?.files?.at(-1)?.progressiveDownloadURL;
+      if (!item?.guid || !playable || seen.has(item.guid)) return false;
+      seen.add(item.guid);
+      return true;
+    })
+    .slice(0, 16);
+  $(".featuredVideos > div:not(:first)").remove();
+  allVideos.forEach((video, index) => {
+    $(".featuredVideos").append(
+      buildTile({
+        key: String.fromCodePoint(66 + index),
+        title: video.title,
+        thumbnail: video.images?.pnr?.lg,
+        data: { url: video.files.at(-1).progressiveDownloadURL },
+      }),
+    );
+  });
+  $(".featuredVideos > div").css(
+    "height",
+    100 / Math.ceil($(".featuredVideos > div").length / 5) + "%",
+  );
+  return allVideos.length;
+}
+// A JW Broadcasting or JW Stream tile: shortcut key and title over the
+// video's picture. Built with text(), so a title can't inject markup.
+function buildTile({ key, title, date, thumbnail, data }) {
+  const $button = $("<button>", { type: "button" })
+    .addClass("tile tile-cover rounded h-100 w-100")
+    .append(
+      $("<span>")
+        .addClass("tile-body")
+        .append(
+          $("<kbd>").addClass("tile-key").text(key),
+          $("<span>").addClass("tile-title").text(plainText(title)),
+          date ? $("<span>").addClass("tile-date").text(date) : null,
+        ),
+    );
+  for (const [name, value] of Object.entries(data)) {
+    $button.attr("data-" + name, value ?? "");
+  }
+  if (thumbnail) {
+    $button.css("background-image", `url(${JSON.stringify(thumbnail)})`);
+  }
+  return $("<div>").addClass("mt-0 pt-2").append($button);
+}
+// Opens the video player over the current screen
+function playVideo(url) {
+  $("#videoPlayer video").remove();
+  const $source = $("<source>", { src: url }).on("error", () => {
+    showNotice("This video could not be played. Try again in a moment.");
+  });
+  $("#videoPlayer")
+    .append($("<video>", { controls: true, autoplay: true }).append($source))
+    .fadeIn();
+  setShortcutScope("player");
 }
 function buttonHeight(broadcastVideos) {
   let links = $(".links tbody tr").filter(function () {
@@ -628,11 +728,8 @@ function generateButtons() {
       $("<kbd>").text(String.fromCharCode(link + 65)),
     );
 
-    // Text label (safe: text(), not html())
-    const $label = $("<div>")
-      .addClass("align-items-center flex-fill")
-      .css("display", "flex")
-      .text(linkName);
+    // Text label (safe: text(), not html()); long labels are cut at 3 lines
+    const $label = $("<span>").addClass("link-label").text(linkName);
 
     // Assemble button
     $button.append($kbdWrapper, $label);
@@ -665,6 +762,9 @@ function parseRowsPref(pref) {
   }
 }
 function prefsInitialize() {
+  // Shutting the computer down by accident is costly: ask first, unless the
+  // user turned that off (a saved false or null is kept as is)
+  if (!("confirmShutdown" in prefs)) prefs.confirmShutdown = true;
   for (var pref of [
     "linkArray",
     "scheduleArray",
@@ -686,6 +786,7 @@ function prefsInitialize() {
     "confirmSettings",
     "confirmClose",
     "username",
+    "labelBroadcast",
   ]) {
     if (!Object.keys(prefs).includes(pref) || !prefs[pref]) {
       prefs[pref] = null;
@@ -701,10 +802,7 @@ function prefsInitialize() {
       $("#" + pref).prop("checked", prefs[pref]);
     }
   }
-  ensureLanguageOption(prefs.broadcastLang);
-  $("#broadcastLang")
-    .val(prefs.broadcastLang ? prefs.broadcastLang : "")
-    .select2({ width: "100%" });
+  initLanguageSelect();
   const savedLinks = parseRowsPref("linkArray");
   if (savedLinks.length > 0) {
     for (let link of savedLinks) {
@@ -750,30 +848,27 @@ function prefsInitialize() {
   }
   processSettings();
 }
-// Reusable confirmation overlay with keyboard shortcuts
-function showConfirm(message) {
+// Reusable confirmation overlay with keyboard shortcuts. For a destructive
+// action Yes is red and No has the focus, so pressing Enter is the safe answer.
+function showConfirm(message, { danger = false } = {}) {
   return new Promise((resolve) => {
     const $overlay = $("#overlayConfirm");
-    const $msg = $("#overlayConfirmMessage");
     const $yes = $("#overlayConfirmYes");
     const $no = $("#overlayConfirmNo");
+    const previousFocus = document.activeElement;
     let done = false;
-    const cleanup = () => {
+    const finish = (answer) => {
       if (done) return;
       done = true;
       $yes.off("click", onYes);
       $no.off("click", onNo);
-      window.removeEventListener("keyup", onKey, true);
+      globalThis.removeEventListener("keyup", onKey, true);
       $overlay.fadeOut("fast");
+      previousFocus?.focus?.();
+      resolve(answer);
     };
-    const onYes = () => {
-      resolve(true);
-      cleanup();
-    };
-    const onNo = () => {
-      resolve(false);
-      cleanup();
-    };
+    const onYes = () => finish(true);
+    const onNo = () => finish(false);
     const onKey = (e) => {
       const key = shortcutLetter(e);
       if (key === "y") {
@@ -784,19 +879,20 @@ function showConfirm(message) {
         onNo();
       }
     };
-    $msg.text(message);
+    $("#overlayConfirmMessage").text(message);
+    $yes.toggleClass("btn-danger", danger).toggleClass("btn-success", !danger);
     $yes.on("click", onYes);
     $no.on("click", onNo);
-    window.addEventListener("keyup", onKey, true);
-    $overlay.fadeIn("fast");
+    globalThis.addEventListener("keyup", onKey, true);
+    $overlay.fadeIn("fast", () => (danger ? $no : $yes).trigger("focus"));
   });
 }
-async function confirmIfNeeded(prefKey, actionDesc, proceedFn) {
+async function confirmIfNeeded(prefKey, message, proceedFn, options) {
   if (prefs[prefKey]) {
-    const ok = await showConfirm(`Are you sure you want to ${actionDesc}?`);
+    const ok = await showConfirm(message, options);
     if (!ok) return;
   }
-  proceedFn();
+  await proceedFn();
 }
 function processSettings() {
   const defaultLabels = {
@@ -823,12 +919,6 @@ function processSettings() {
       return 0;
     })
     .then(function (broadcastVideos) {
-      for (var setting of ["broadcastLang", "username"]) {
-        $("#" + setting)
-          .toggleClass("is-invalid", !prefs[setting])
-          .next("span.select2")
-          .toggleClass("is-invalid", !prefs[setting]);
-      }
       validateSettings();
       buttonHeight(broadcastVideos);
       updateActionShortcuts();
@@ -941,13 +1031,17 @@ function startScheduledCountdown({ schedule, key }) {
         .click();
     });
   let timeLeft = 10;
+  const $countdown = $("#scheduledCountdown").text(`Starting in ${timeLeft} s`);
   const countdownTimer = setInterval(function () {
-    if (timeLeft <= 0) clearInterval(countdownTimer);
+    timeLeft -= 1;
     $("#scheduledDelayProgress .progress-bar").css(
       "width",
-      (10 - timeLeft + 1) * 10 + "%",
+      (10 - timeLeft) * 10 + "%",
     );
-    timeLeft -= 1;
+    $countdown.text(timeLeft > 0 ? `Starting in ${timeLeft} s` : "Starting…");
+    if (timeLeft <= 0 || !scheduledActionInfo.items[key]?.pending) {
+      clearInterval(countdownTimer);
+    }
   }, 1000);
 }
 function toggleScreen(screen, action = "") {
@@ -975,28 +1069,32 @@ function updateCleanup() {
         delete prefs["hide" + oldHidePref];
       }
     }
-    launcher.writePrefs(
-      JSON.stringify(
-        Object.keys(prefs)
-          .sort()
-          .reduce((acc, key) => ({ ...acc, [key]: prefs[key] }), {}),
-        null,
-        2,
-      ),
-    );
+    savePrefs({ quiet: true });
   } catch (err) {
     console.error(err);
   }
 }
+// The Zoom display name is only needed once there is a Zoom link
+function updateUsernameValidity() {
+  const hasZoomLink = $(".links tbody .linkType")
+    .toArray()
+    .some((select) => select.value === "zoom");
+  const $username = $("#username");
+  $username.toggleClass(
+    "is-invalid",
+    hasZoomLink && !String($username.val() ?? "").trim(),
+  );
+}
 function validateSettings() {
+  updateUsernameValidity();
   let configIsValid = $("#overlaySettings .is-invalid").length === 0;
   $(".btnSettings")
     .prop("disabled", !configIsValid)
     .toggleClass("btn-danger", !configIsValid)
     .toggleClass("btn-secondary", configIsValid);
-  $("#settingsIcon")
-    .toggleClass("text-danger", !configIsValid)
-    .toggleClass("text-muted", configIsValid);
+  $("#invalidHint").toggle(!configIsValid);
+  // "Saved" next to "Fix the fields…" reads as a contradiction
+  if (!configIsValid) $("#savedIndicator").stop(true, true).hide();
   if (configIsValid) generateButtons();
   if (!configIsValid) toggleScreen("overlaySettings", "show");
   return configIsValid;
@@ -1004,7 +1102,7 @@ function validateSettings() {
 $(".btnSettings, #btnSettings").on("click", function () {
   toggleScreen("overlaySettings");
 });
-$("#overlayScheduledAction button").on("click", function () {
+$("#btnCancelScheduled").on("click", function () {
   // stop(true) drops the queued fadeOut whose callback would launch the link
   $("#overlayScheduledAction").stop(true).fadeOut();
   const sKey = $("#overlayScheduledAction").data("sKey");
@@ -1033,15 +1131,7 @@ $(
   } else if ($(this).prop("tagName") == "SELECT") {
     prefs[$(this).prop("id")] = $(this).find("option:selected").val();
   }
-  launcher.writePrefs(
-    JSON.stringify(
-      Object.keys(prefs)
-        .sort()
-        .reduce((acc, key) => ({ ...acc, [key]: prefs[key] }), {}),
-      null,
-      2,
-    ),
-  );
+  savePrefs();
   processSettings();
 });
 $("#autoRunAtBoot").on("change", function () {
@@ -1053,35 +1143,55 @@ $("#broadcastLang").on("change", function () {
 $("#btnShutdown").on("click", function () {
   confirmIfNeeded(
     "confirmShutdown",
-    (prefs.labelShutdown || "Shutdown").toLowerCase(),
-    () => {
-      launcher
-        .powerOff()
-        .then((ok) => {
-          if (!ok) console.error("The computer refused to shut down");
-        })
-        .catch(console.error);
+    "Shut down this computer?",
+    async () => {
+      if (!(await launcher.powerOff())) {
+        showNotice("This computer refused to shut down.");
+      }
     },
-  );
+    { danger: true },
+  ).catch((err) => {
+    console.error(err);
+    showNotice("This computer could not be shut down.");
+  });
 });
 $("#btnClose").on("click", function () {
-  confirmIfNeeded(
-    "confirmClose",
-    (prefs.labelClose || "Close").toLowerCase(),
-    () => {
-      launcher.quit();
-    },
-  );
+  confirmIfNeeded("confirmClose", "Close JW Launcher?", () => launcher.quit(), {
+    danger: true,
+  }).catch(console.error);
 });
 $(".btn-add-link").on("click", function () {
   addNewLink();
+  validateSettings();
 });
 $(".btn-add-schedule").on("click", function () {
   addNewSchedule();
   validateSettings();
 });
 $("#btnExport").on("click", function () {
-  launcher.exportPrefs(JSON.stringify(prefs, null, 2)).catch(console.error);
+  launcher
+    .exportPrefs(prefsJson())
+    .then((saved) => {
+      if (saved) flashSaved("Exported");
+    })
+    .catch((err) => {
+      console.error(err);
+      showNotice("The settings file could not be saved.");
+    });
+});
+// On success the main process reloads the window with the imported settings
+$("#btnImport").on("click", function () {
+  launcher
+    .importPrefs()
+    .then((result) => {
+      if (result === "invalid") {
+        showNotice("That file is not a JW Launcher settings file.");
+      }
+    })
+    .catch((err) => {
+      console.error(err);
+      showNotice("The settings file could not be imported.");
+    });
 });
 $("#closeButton").on("click", function () {
   $("#videoPlayer").fadeOut().find("video").remove();
@@ -1096,6 +1206,9 @@ $("#closeButton").on("click", function () {
     setShortcutScope("home");
   }
 });
+$(".featuredVideos").on("click", ".tile-cover", function () {
+  playVideo($(this).attr("data-url"));
+});
 $("#broadcast1button").on("click", function () {
   toggleScreen("videos", "show");
   $("#videos>div").show();
@@ -1107,13 +1220,15 @@ $("#btnGoHome, #btnGoHome2").on("click", function () {
   toggleScreen("videos", "hide");
   setShortcutScope("home");
 });
-// Bound to .tile-cover only: its inner .tile-shade is also a .flex-column, so a
-// broader selector ran this twice per click (once without the tile's data)
+// Bound to the tile button (.tile-cover) only: a selector that also matched an
+// inner element ran this twice per click (once without the tile's data)
 $(".streamingVideos").on(
   "click",
   ".tile-cover",
   async function () {
+    let played = false;
     try {
+      setWaitMessage("Loading the program…");
       toggleScreen("overlayPleaseWait", "show");
       const guid = $(this).data("guid");
       const specialtyGuid = $(this).data("specialty");
@@ -1183,19 +1298,16 @@ $(".streamingVideos").on(
               ? presigned.data.presignedUrl || presigned.data.url
               : mp4Url;
           console.log("Signed URL: ", signedUrl);
-          $("#videoPlayer")
-            .append(
-              "<video controls autoplay><source src='" +
-                signedUrl +
-                "' / ></video>",
-            )
-            .fadeIn();
-          setShortcutScope("player");
+          playVideo(signedUrl);
+          played = true;
         }
       }
     } catch (e) {
       console.error(e);
     } finally {
+      if (!played) {
+        showNotice("This program could not be played. Try again in a moment.");
+      }
       toggleScreen("overlayPleaseWait", "hide");
     }
   },
@@ -1209,27 +1321,35 @@ function linkDetailsOf(button) {
     return [];
   }
 }
+// Zoom takes a while to open; the wait overlay covers that time
+const ZOOM_WAIT_SECONDS = 15;
 $(".actions").on("click", ".btn-zoom", function () {
-  let linkDetails = linkDetailsOf(this);
-  launcher
-    .openZoom(linkDetails[0], linkDetails[1], prefs.username)
-    .catch(console.error);
-  let timeLeft = 15;
-  let loadZoomTimer = setInterval(function () {
-    $("#loadingProgress .progress-bar")
-      .css("width", ((15 - timeLeft + 1) * 100) / 15 + "%")
-      .closest("div.align-self-center")
-      .show();
-    if (timeLeft <= 0) {
-      clearInterval(loadZoomTimer);
-      $("#loadingProgress .progress-bar")
-        .css("width", "0%")
-        .closest("div.align-self-center")
-        .hide();
-    }
-    timeLeft -= 1;
+  const [meetingId, password] = linkDetailsOf(this);
+  let elapsed = 0;
+  const finish = () => {
+    clearInterval(zoomTimer);
+    setLoadingProgress(null);
+  };
+  const zoomTimer = setInterval(function () {
+    elapsed += 1;
+    setLoadingProgress((elapsed * 100) / ZOOM_WAIT_SECONDS);
+    if (elapsed >= ZOOM_WAIT_SECONDS) finish();
   }, 1000);
-  $("#overlayPleaseWait").fadeIn().delay(15000).fadeOut();
+  setWaitMessage("Opening Zoom…");
+  setLoadingProgress(0);
+  $("#overlayPleaseWait")
+    .stop(true)
+    .fadeIn()
+    .delay(ZOOM_WAIT_SECONDS * 1000)
+    .fadeOut();
+  launcher
+    .openZoom(meetingId, password, prefs.username)
+    .catch((err) => {
+      console.error(err);
+      finish();
+      $("#overlayPleaseWait").stop(true).fadeOut();
+      showNotice("Zoom could not be opened. Check that Zoom is installed.");
+    });
 });
 // HTTP statuses meaning JW Stream refused the share link (not a temporary error)
 const STREAM_LINK_REJECTED = new Set([400, 401, 403, 404, 410]);
@@ -1238,6 +1358,7 @@ $(".actions").on("click", ".btn-stream", async function () {
   $("#videos>div").hide();
   $(".streamingVideos").first().parent().show();
   toggleScreen("videos", "hide");
+  setWaitMessage("Loading JW Stream programs…");
   toggleScreen("overlayPleaseWait", "show");
   try {
     $(".streamingVideos > div:not(:first)").remove();
@@ -1310,10 +1431,7 @@ $(".actions").on("click", ".btn-stream", async function () {
     }
     let allPrograms = [];
     for (let i = 0; i < specialtyIds.length; i++) {
-      $("#loadingProgress .progress-bar")
-        .css("width", ((i + 1) * 100) / specialtyIds.length + "%")
-        .closest("div.align-self-center")
-        .show();
+      setLoadingProgress(((i + 1) * 100) / specialtyIds.length);
       try {
         console.log("Fetching program for specialty ID: ", specialtyIds[i]);
         const prog = await axios.get(
@@ -1329,10 +1447,7 @@ $(".actions").on("click", ".btn-stream", async function () {
         console.error(error);
       }
     }
-    $("#loadingProgress .progress-bar")
-      .css("width", "0%")
-      .closest("div.align-self-center")
-      .hide();
+    setLoadingProgress(null);
     let items = [];
     for (const p of allPrograms) {
       let arr = [];
@@ -1396,46 +1511,22 @@ $(".actions").on("click", ".btn-stream", async function () {
         (it.playUrl && it.playUrl.specialtyGuid) || it.specialtyGuid || "";
       const audioUrl = (it.playUrl && it.playUrl.audioUrl) || "";
       const quality = (it.playUrl && it.playUrl.quality) || "undefined";
-      const $tile = $(
-        "<div class='mt-0 pt-2'>" +
-          "<div class='flex-column flex-fill h-100 rounded flex tile-row tile-cover' " +
-          "data-url='" +
-          playUrl +
-          "' " +
-          "data-playurl='" +
-          playUrl +
-          "' " +
-          "data-guid='" +
-          guid +
-          "' " +
-          "data-specialty='" +
-          specialtyGuid +
-          "' " +
-          "data-audiourl='" +
-          audioUrl +
-          "' " +
-          "data-quality='" +
-          quality +
-          "'>" +
-          "<div class='flex-column flex-fill p-2 flex tile-shade'>" +
-          "<div><h6 class='kbd'><kbd class='tile-key'>" +
-          String.fromCharCode(66 + added) +
-          "</kbd></h6></div>" +
-          "<div class='align-items-center flex-fill flex-row flex'><h6 class='tile-text'>" +
-          desc +
-          "</h6></div>" +
-          (pub
-            ? "<div><p class='tile-text'>" +
-              pub +
-              "</p></div>"
-            : "") +
-          "</div>" +
-          "</div>" +
-          "</div>" +
-          "</div>",
+      $(".streamingVideos").append(
+        buildTile({
+          key: String.fromCodePoint(66 + added),
+          title: desc,
+          date: pub,
+          thumbnail: thumb,
+          data: {
+            url: playUrl,
+            playurl: playUrl,
+            guid,
+            specialty: specialtyGuid,
+            audiourl: audioUrl,
+            quality,
+          },
+        }),
       );
-      $tile.find(".tile-cover").css("background-image", 'url("' + thumb + '")');
-      $(".streamingVideos").append($tile);
       added++;
     }
     $(".streamingVideos > div").css(
@@ -1446,10 +1537,7 @@ $(".actions").on("click", ".btn-stream", async function () {
     setShortcutScope("streaming");
   } catch (err) {
     console.error(err);
-    $("#loadingProgress .progress-bar")
-      .css("width", "0%")
-      .closest("div.align-self-center")
-      .hide();
+    setLoadingProgress(null);
     if (STREAM_LINK_REJECTED.has(err?.response?.status)) {
       // The share link itself was refused: flag it in Settings
       const badLink = linkDetailsOf(this)[0];
@@ -1459,38 +1547,51 @@ $(".actions").on("click", ".btn-stream", async function () {
         })
         .addClass("is-invalid");
       toggleScreen("overlaySettings", "show");
+      showNotice("JW Stream refused this link. Check it in Settings.");
     } else {
       // Network drop or server error: temporary, so go back home (where
       // scheduled launches keep being checked) instead of opening Settings
       toggleScreen("overlayPleaseWait", "hide");
+      showNotice("JW Stream could not be reached. Try again in a moment.");
     }
   }
 });
 launcher.onQuickSupportProgress((percent) => {
-  $("#loadingProgress .progress-bar").css("width", percent + "%");
+  setLoadingProgress(percent);
 });
-$("#btnRemoteAssistance").on("click", async function () {
+// After the download, leave QuickSupport a moment to open before going home
+const QUICKSUPPORT_WAIT_MS = 15000;
+$("#btnRemoteAssistance").on("click", function () {
+  const $button = $(this);
   const run = async () => {
-    $("#loadingProgress .progress-bar").closest("div.align-self-center").show();
-    $("#overlayPleaseWait").fadeIn();
-    var initialTriggerText = $(this).html();
-    $(this).prop("disabled", true);
-    const launched = await launcher.runQuickSupport();
-    $("#overlayPleaseWait")
-      .delay(15000)
-      .fadeOut(400, function () {
-        $("#loadingProgress .progress-bar")
-          .closest("div.align-self-center")
-          .hide();
-      });
-    if (!launched) console.error("Failed to run TeamViewer QuickSupport");
-    $(this).html(initialTriggerText).prop("disabled", false);
+    setWaitMessage("Downloading TeamViewer QuickSupport…");
+    setLoadingProgress(0);
+    $("#overlayPleaseWait").stop(true).fadeIn();
+    $button.prop("disabled", true);
+    try {
+      if (await launcher.runQuickSupport()) {
+        setWaitMessage("Starting TeamViewer QuickSupport…");
+        $("#overlayPleaseWait").delay(QUICKSUPPORT_WAIT_MS).fadeOut();
+      } else {
+        $("#overlayPleaseWait").fadeOut();
+        showNotice(
+          "TeamViewer QuickSupport could not be downloaded or started.",
+        );
+      }
+    } finally {
+      setLoadingProgress(null);
+      $button.prop("disabled", false);
+    }
   };
-  await confirmIfNeeded(
+  confirmIfNeeded(
     "confirmRemoteAssistance",
-    (prefs.labelRemoteAssistance || "Remote assistance").toLowerCase(),
+    "Start a remote assistance session?",
     run,
-  );
+  ).catch((err) => {
+    console.error(err);
+    $("#overlayPleaseWait").stop(true).fadeOut();
+    showNotice("TeamViewer QuickSupport could not be started.");
+  });
 });
 $(document).on("select2:open", () => {
   document.querySelector(".select2-search__field").focus();
@@ -1550,3 +1651,13 @@ $(".links tbody, .schedule tbody")
   .on("dragend", "tr", function () {
     sourceRow.find("input, select").last().change();
   });
+// Keyboard-friendly alternative to drag and drop. Like dragend, a change on
+// the row's last field saves the new order.
+$(".links tbody, .schedule tbody").on("click", ".btn-move", function () {
+  const $row = $(this).closest("tr");
+  if ($(this).attr("data-move") === "up") $row.prev().before($row);
+  else $row.next().after($row);
+  $row.find("input, select").last().change();
+  // Moving the row took the focus away from the button
+  $(this).trigger("focus");
+});

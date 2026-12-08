@@ -22,7 +22,7 @@ function setWaitMessage(message) {
 // The progress bar on the wait overlay; null hides it
 function setLoadingProgress(percent) {
   const visible = percent !== null && percent !== undefined;
-  $("#loadingProgress .progress-bar").css("width", (visible ? percent : 0) + "%");
+  $("#loadingProgress").val(visible ? percent : 0);
   $("#loadingProgress").parent().toggle(visible);
 }
 
@@ -122,9 +122,7 @@ launcher.onHideThenShow((message) => {
 });
 launcher.onUpdateDownloadProgress((message) => {
   const percent = Math.min(100, Math.max(0, Number(message[0]) || 0));
-  $("#updateProgress .progress-bar")
-    .css("width", percent + "%")
-    .attr("aria-valuenow", Math.round(percent));
+  $("#updateProgress").val(percent);
 });
 launcher.onMacUpdate(() => {
   $("#btn-mac-update")
@@ -246,6 +244,54 @@ function unregisterShortcuts() {
   }
 }
 
+// Clicks the item a letter stands for: "a" is the first
+function clickByLetter(event, key, $items) {
+  const index = key.codePointAt(0) - 97;
+  if (index < 0) return;
+  event.preventDefault();
+  $items.eq(index).click();
+}
+function onHomeKey(event, key) {
+  if (key === "escape") return; // nothing to do
+  // The action buttons take letters from z backwards
+  if (actionShortcutMap.has(key)) {
+    event.preventDefault();
+    $(actionShortcutMap.get(key)).click();
+    return;
+  }
+  const linksCount = $(".links tbody tr").filter(function () {
+    return $(this).find(".linkName").val() !== "";
+  }).length;
+  if (key === letterFor(linksCount)) {
+    event.preventDefault();
+    $("#broadcast1button").click();
+  } else {
+    clickByLetter(event, key, $(".actions .buttonContainer button"));
+  }
+}
+// JW Broadcasting and JW Stream: Esc goes home, letters pick a video (unless
+// one is playing)
+function onVideosKey(event, key, homeButton, tiles) {
+  if (key === "escape") {
+    event.preventDefault();
+    $(homeButton).click();
+  } else if (!$("#closeButton").is(":visible")) {
+    clickByLetter(event, key, $(tiles));
+  }
+}
+const scopeKeyHandlers = {
+  home: onHomeKey,
+  featured: (event, key) =>
+    onVideosKey(event, key, "#btnGoHome", ".featuredVideos .tile"),
+  streaming: (event, key) =>
+    onVideosKey(event, key, "#btnGoHome2", ".streamingVideos .tile"),
+  player: (event, key) => {
+    if (key === "x" || key === "escape") {
+      event.preventDefault();
+      $("#closeButton").click();
+    }
+  },
+};
 function setShortcutScope(scope) {
   unregisterShortcuts();
   currentShortcutScope = scope;
@@ -262,76 +308,7 @@ function setShortcutScope(scope) {
     if ($("#overlayPleaseWait").is(":visible")) return;
     // If any overlay other than videos/video player is visible, ignore shortcuts
     if ($(".overlay:visible").not("#videos, #videoPlayer").length > 0) return;
-
-    switch (currentShortcutScope) {
-      case "home": {
-        if (key === "escape") return; // nothing to do
-        // First, check reverse alphabetical shortcuts for advanced actions
-        if (actionShortcutMap.has(key)) {
-          event.preventDefault();
-          const sel = actionShortcutMap.get(key);
-          try {
-            $(sel).click();
-          } catch (error) {
-            console.error(error);
-            return;
-          }
-          return;
-        }
-        const linksCount = $(".links tbody tr").filter(function () {
-          return $(this).find(".linkName").val() !== "";
-        }).length;
-        const broadcastKey = letterFor(linksCount);
-        if (key === broadcastKey) {
-          event.preventDefault();
-          $("#broadcast1button").click();
-        } else {
-          const idx = key.codePointAt(0) - 97;
-          if (idx >= 0) {
-            event.preventDefault();
-            $(".actions .buttonContainer button").eq(idx).click();
-          }
-        }
-        break;
-      }
-      case "featured": {
-        if (key === "escape") {
-          event.preventDefault();
-          $("#btnGoHome").click();
-          return;
-        }
-        if (!$("#closeButton").is(":visible")) {
-          const idx = key.codePointAt(0) - 97;
-          if (idx >= 0) {
-            event.preventDefault();
-            $(".featuredVideos .tile").eq(idx).click();
-          }
-        }
-        break;
-      }
-      case "streaming": {
-        if (key === "escape") {
-          event.preventDefault();
-          $("#btnGoHome2").click();
-          return;
-        }
-        if (!$("#closeButton").is(":visible")) {
-          const idx = key.codePointAt(0) - 97;
-          if (idx >= 0) {
-            event.preventDefault();
-            $(".streamingVideos .tile").eq(idx).click();
-          }
-        }
-        break;
-      }
-      case "player": {
-        if (key === "x" || key === "escape") {
-          event.preventDefault();
-          $("#closeButton").click();
-        }
-        break;
-      }
-    }
+    scopeKeyHandlers[currentShortcutScope]?.(event, key);
   };
   globalThis.addEventListener("keyup", currentKeyHandler, true);
 }
@@ -744,7 +721,7 @@ function generateButtons() {
 
     // Keyboard label
     const $kbdWrapper = $("<div>").append(
-      $("<kbd>").text(String.fromCharCode(link + 65)),
+      $("<kbd>").text(letterFor(link).toUpperCase()),
     );
 
     // Text label (safe: text(), not html()); long labels are cut at 3 lines
@@ -775,91 +752,84 @@ function parseRowsPref(pref) {
   if (rows === null) console.error("Ignoring unreadable " + pref);
   return rows ?? [];
 }
+// The settings shown as a single control in Settings, by element id
+const PREF_CONTROLS = [
+  "linkArray",
+  "scheduleArray",
+  "labelShutdown",
+  "labelRemoteAssistance",
+  "labelSettings",
+  "labelClose",
+  "autoRunAtBoot",
+  "enableShutdown",
+  "enableRemoteAssistance",
+  "enableClose",
+  "enableShortcutShutdown",
+  "enableShortcutRemoteAssistance",
+  "enableShortcutSettings",
+  "enableShortcutClose",
+  // confirm toggles
+  "confirmShutdown",
+  "confirmRemoteAssistance",
+  "confirmSettings",
+  "confirmClose",
+  "username",
+  "labelBroadcast",
+];
+const VALUE_CONTROL_TYPES = new Set(["text", "select-one", "range", "hidden"]);
+// Puts each saved setting in its control (a missing or empty one as null)
+function fillPrefControls() {
+  for (const pref of PREF_CONTROLS) {
+    if (!prefs[pref]) prefs[pref] = null;
+    const control = $("#" + pref)[0];
+    if (VALUE_CONTROL_TYPES.has(control.type)) {
+      $(control).val(prefs[pref]);
+    } else if (control.type === "checkbox") {
+      $(control).prop("checked", prefs[pref]);
+    }
+  }
+}
+// Rebuilds the Settings rows of the saved links
+function restoreLinkRows() {
+  const savedLinks = parseRowsPref("linkArray");
+  if (savedLinks.length === 0) return;
+  for (const [linkType, ...fields] of savedLinks) {
+    addNewLink();
+    const $row = $(".links tbody tr").last();
+    $row
+      .find(".linkType")
+      .addClass("initializing")
+      .val(linkType)
+      .change()
+      .removeClass("initializing is-invalid");
+    fields.forEach((value, i) => {
+      $row.find("input").eq(i).val(value).removeClass("is-invalid");
+    });
+  }
+  $(".links tbody tr").last().find(".linkName").change();
+}
+// Rebuilds the Settings rows of the saved schedules
+function restoreScheduleRows() {
+  const savedSchedules = parseRowsPref("scheduleArray");
+  if (savedSchedules.length === 0) return;
+  for (const schedule of savedSchedules) {
+    addNewSchedule();
+    if (schedule.length > 2) schedule[2] = migrateScheduleTarget(schedule[2]);
+    const $row = $(".schedule tbody tr").last();
+    schedule.forEach((value, i) => {
+      $row.find("input, select").eq(i).val(value).removeClass("is-invalid");
+    });
+  }
+  $(".schedule tbody tr").last().find("input").first().change();
+}
 function prefsInitialize() {
   // Shutting the computer down by accident is costly: ask first, unless the
   // user turned that off (a saved false or null is kept as is)
   if (!("confirmShutdown" in prefs)) prefs.confirmShutdown = true;
-  for (var pref of [
-    "linkArray",
-    "scheduleArray",
-    "labelShutdown",
-    "labelRemoteAssistance",
-    "labelSettings",
-    "labelClose",
-    "autoRunAtBoot",
-    "enableShutdown",
-    "enableRemoteAssistance",
-    "enableClose",
-    "enableShortcutShutdown",
-    "enableShortcutRemoteAssistance",
-    "enableShortcutSettings",
-    "enableShortcutClose",
-    // confirm toggles
-    "confirmShutdown",
-    "confirmRemoteAssistance",
-    "confirmSettings",
-    "confirmClose",
-    "username",
-    "labelBroadcast",
-  ]) {
-    if (!Object.keys(prefs).includes(pref) || !prefs[pref]) {
-      prefs[pref] = null;
-    }
-    if (
-      $("#" + pref)[0].type == "text" ||
-      $("#" + pref)[0].type == "select-one" ||
-      $("#" + pref)[0].type == "range" ||
-      $("#" + pref)[0].type == "hidden"
-    ) {
-      $("#" + pref).val(prefs[pref]);
-    } else if ($("#" + pref)[0].type == "checkbox") {
-      $("#" + pref).prop("checked", prefs[pref]);
-    }
-  }
+  fillPrefControls();
   initLanguageSelect();
-  const savedLinks = parseRowsPref("linkArray");
-  if (savedLinks.length > 0) {
-    for (let link of savedLinks) {
-      addNewLink();
-      $(".links tbody tr")
-        .last()
-        .find(".linkType")
-        .addClass("initializing")
-        .val(link[0])
-        .change()
-        .removeClass("initializing is-invalid");
-      link.shift();
-      for (let linkPart = 0; linkPart < link.length; linkPart++) {
-        $(".links tbody tr")
-          .last()
-          .find("input")
-          .eq(linkPart)
-          .val(link[linkPart])
-          .removeClass("is-invalid");
-      }
-    }
-    $(".links tbody tr").last().find(".linkName").change();
-  }
-  const savedSchedules = parseRowsPref("scheduleArray");
-  if (savedSchedules.length > 0) {
-    for (let schedule of savedSchedules) {
-      addNewSchedule();
-      if (schedule.length > 2) schedule[2] = migrateScheduleTarget(schedule[2]);
-      for (
-        let schedulePart = 0;
-        schedulePart < schedule.length;
-        schedulePart++
-      ) {
-        $(".schedule tbody tr")
-          .last()
-          .find("input, select")
-          .eq(schedulePart)
-          .val(schedule[schedulePart])
-          .removeClass("is-invalid");
-      }
-    }
-    $(".schedule tbody tr").last().find("input").first().change();
-  }
+  restoreLinkRows();
+  restoreScheduleRows();
   processSettings();
 }
 // Reusable confirmation overlay with keyboard shortcuts. For a destructive
@@ -915,10 +885,10 @@ function processSettings() {
     RemoteAssistance: "Remote assistance",
     Close: "Close",
   };
-  for (var label of ["Settings", "Shutdown", "RemoteAssistance", "Close"]) {
+  for (const label of ["Settings", "Shutdown", "RemoteAssistance", "Close"]) {
     $("#lbl" + label).text(prefs["label" + label] || defaultLabels[label]);
   }
-  for (var enableMe of ["Shutdown", "RemoteAssistance"]) {
+  for (const enableMe of ["Shutdown", "RemoteAssistance"]) {
     $("#btn" + enableMe)
       .parent()
       .toggle(!!prefs["enable" + enableMe]);
@@ -1014,7 +984,7 @@ function startScheduledCountdown({ schedule, key }) {
   $("#actionDesc").text(schedule.label);
   const $overlay = $("#overlayScheduledAction");
   $overlay.data("sKey", key);
-  $("#scheduledDelayProgress .progress-bar").css("width", "0%");
+  $("#scheduledDelayProgress").val(0);
   $overlay
     .stop(true)
     .fadeIn()
@@ -1033,36 +1003,32 @@ function startScheduledCountdown({ schedule, key }) {
   const $countdown = $("#scheduledCountdown").text(`Starting in ${timeLeft} s`);
   const countdownTimer = setInterval(function () {
     timeLeft -= 1;
-    $("#scheduledDelayProgress .progress-bar").css(
-      "width",
-      (10 - timeLeft) * 10 + "%",
-    );
+    $("#scheduledDelayProgress").val((10 - timeLeft) * 10);
     $countdown.text(timeLeft > 0 ? `Starting in ${timeLeft} s` : "Starting…");
     if (timeLeft <= 0 || !scheduledActionInfo.items[key]?.pending) {
       clearInterval(countdownTimer);
     }
   }, 1000);
 }
+// Shows or hides a screen over the home screen: "show", "hide", or (without
+// an action) the opposite of now
 function toggleScreen(screen, action = "") {
-  var visible = $("#" + screen).is(":visible");
-  if (action == "show") {
-    $("#" + screen).fadeIn("fast");
-    $(
-      "#home" + (screen !== "overlayPleaseWait" ? ", #overlayPleaseWait" : ""),
-    ).hide();
-  } else if (action == "hide" || visible) {
+  const $screen = $("#" + screen);
+  const hide =
+    action === "hide" || (action !== "show" && $screen.is(":visible"));
+  if (hide) {
     $("#home").show();
-    $("#" + screen).fadeOut("fast");
+    $screen.fadeOut("fast");
   } else {
-    $("#" + screen).fadeIn("fast");
+    $screen.fadeIn("fast");
     $(
-      "#home" + (screen !== "overlayPleaseWait" ? ", #overlayPleaseWait" : ""),
+      "#home" + (screen === "overlayPleaseWait" ? "" : ", #overlayPleaseWait"),
     ).hide();
   }
 }
 function updateCleanup() {
   try {
-    for (var oldHidePref of ["Shutdown", "RemoteAssistance"]) {
+    for (const oldHidePref of ["Shutdown", "RemoteAssistance"]) {
       if ("hide" + oldHidePref in prefs) {
         prefs["enable" + oldHidePref] = !prefs["hide" + oldHidePref];
         delete prefs["hide" + oldHidePref];
@@ -1216,98 +1182,80 @@ $("#btnGoHome, #btnGoHome2").on("click", function () {
   toggleScreen("videos", "hide");
   setShortcutScope("home");
 });
+// Requests to stream.jw.org go through here, so each answer is logged
+async function streamRequest({ method = "get", path, data, headers }) {
+  const url = "https://stream.jw.org" + path;
+  const res = await axios.request({ method, url, data, headers });
+  console.log(method.toUpperCase() + " " + url, res.status, res.data);
+  return res;
+}
+const PRESIGN_PATH = "/api/v1/libraryBranch/program/presignURL";
+// Plays a JW Stream program tile: JW Stream hands out a presigned address
+// for its best download. Returns whether it played.
+async function playStreamProgram(tile) {
+  const $tile = $(tile);
+  const guid = $tile.data("guid");
+  const specialtyGuid = $tile.data("specialty");
+  await streamRequest({
+    method: "put",
+    path: PRESIGN_PATH,
+    data: {
+      guid,
+      specialtyGuid,
+      url: $tile.data("playurl") || $tile.data("url"),
+      audioUrl: $tile.data("audiourl") || "",
+      programUrlType: "video",
+      quality: $tile.data("quality") || "undefined",
+      size: 0,
+      legacyQuality: "",
+      programType: "vod",
+      isHome: true,
+      isAudioOnly: false,
+    },
+    headers: { "X-Referer": "https://stream.jw.org/home?playerOpen=true" },
+  });
+  const { data: detail } = await streamRequest({
+    path: `/api/v1/program/getByGuidForHome/vod/${guid}`,
+    headers: { "content-type": undefined },
+  });
+  const download = preferredDownload(detail?.downloadUrls, ["720", "540", "360"]);
+  if (!download?.url) return false;
+  const { data: presigned } = await streamRequest({
+    method: "put",
+    path: PRESIGN_PATH,
+    data: {
+      guid,
+      specialtyGuid,
+      url: download.url,
+      quality: download.quality || "undefined",
+      size: download.size || 0,
+      legacyQuality: download.legacyQuality || "",
+      programType: detail.programType || "vod",
+      isHome: true,
+      isAudioOnly: false,
+      category_categoryType: detail.category_categoryType,
+      category_guid: detail.category_guid,
+    },
+  });
+  playVideo(presignedUrlOf(presigned, download.url));
+  return true;
+}
 // Bound to the tile button (.tile-cover) only: a selector that also matched an
 // inner element ran this twice per click (once without the tile's data)
-$(".streamingVideos").on(
-  "click",
-  ".tile-cover",
-  async function () {
-    let played = false;
-    try {
-      setWaitMessage("Loading the program…");
-      toggleScreen("overlayPleaseWait", "show");
-      const guid = $(this).data("guid");
-      const specialtyGuid = $(this).data("specialty");
-      const url = $(this).data("playurl") || $(this).data("url");
-      const audioUrl = $(this).data("audiourl") || "";
-      const quality = $(this).data("quality") || "undefined";
-      await axios.put(
-        "https://stream.jw.org/api/v1/libraryBranch/program/presignURL",
-        {
-          guid,
-          specialtyGuid,
-          url,
-          audioUrl,
-          programUrlType: "video",
-          quality,
-          size: 0,
-          legacyQuality: "",
-          programType: "vod",
-          isHome: true,
-          isAudioOnly: false,
-        },
-        {
-          headers: {
-            "X-Referer": "https://stream.jw.org/home?playerOpen=true",
-          },
-        },
-      );
-      const detail = await axios.get(
-        `https://stream.jw.org/api/v1/program/getByGuidForHome/vod/${guid}`,
-        { headers: { "content-type": undefined } },
-      );
-      if (detail && detail.data && Array.isArray(detail.data.downloadUrls)) {
-        const dls = detail.data.downloadUrls;
-        const preferred =
-          dls.find((d) => d.quality === "720") ||
-          dls.find((d) => d.quality === "540") ||
-          dls.find((d) => d.quality === "360") ||
-          dls[0];
-        const mp4Url = preferred && preferred.url ? preferred.url : null;
-        if (mp4Url) {
-          const presignBody = {
-            guid,
-            specialtyGuid,
-            url: mp4Url,
-            quality: preferred.quality || "undefined",
-            size: preferred.size || 0,
-            legacyQuality: preferred.legacyQuality || "",
-            programType: detail.data.programType || "vod",
-            isHome: true,
-            isAudioOnly: false,
-            category_categoryType: detail.data.category_categoryType,
-            category_guid: detail.data.category_guid,
-          };
-          const presigned = await axios.put(
-            "https://stream.jw.org/api/v1/libraryBranch/program/presignURL",
-            presignBody,
-          );
-          console.log(
-            "PUT https://stream.jw.org/api/v1/libraryBranch/program/presignURL",
-            presigned.status,
-            presigned.data,
-          );
-          const signedUrl =
-            presigned &&
-            presigned.data &&
-            (presigned.data.presignedUrl || presigned.data.url)
-              ? presigned.data.presignedUrl || presigned.data.url
-              : mp4Url;
-          console.log("Signed URL: ", signedUrl);
-          playVideo(signedUrl);
-          played = true;
-        }
-      }
-    } catch (e) {
-      console.error(e);
-    } finally {
-      if (!played) {
-        showNotice("This program could not be played. Try again in a moment.");
-      }
-      toggleScreen("overlayPleaseWait", "hide");
-    }
-  },
-);
+$(".streamingVideos").on("click", ".tile-cover", async function () {
+  setWaitMessage("Loading the program…");
+  toggleScreen("overlayPleaseWait", "show");
+  let played = false;
+  try {
+    played = await playStreamProgram(this);
+  } catch (err) {
+    console.error(err);
+  }
+  if (!played) {
+    showNotice("This program could not be played. Try again in a moment.");
+  }
+  toggleScreen("overlayPleaseWait", "hide");
+});
 // The connection details generateButtons() stored on a link button
 function linkDetailsOf(button) {
   return parseLinkDetails($(button).attr("data-link-details"));
@@ -1344,6 +1292,127 @@ $(".actions").on("click", ".btn-zoom", function () {
 });
 // HTTP statuses meaning JW Stream refused the share link (not a temporary error)
 const STREAM_LINK_REJECTED = new Set([400, 401, 403, 404, 410]);
+// Signs in to JW Stream with a share link's token
+async function loginToStream(linkToken) {
+  const headers = { "X-Referer": `https://stream.jw.org/${linkToken}` };
+  await streamRequest({
+    method: "post",
+    path: "/api/v1/auth/login/share",
+    data: { token: linkToken },
+    headers,
+  });
+  await streamRequest({ path: "/api/v1/auth/whoami", headers });
+  await streamRequest({
+    path: `/api/v1/libraryBranch/library/link/${linkToken}`,
+    headers,
+  });
+}
+// Every program the signed-in link gives access to. The lists load together;
+// one that fails is left out.
+async function fetchStreamPrograms() {
+  const categories = await streamRequest({
+    path: "/api/v1/libraryBranch/home/category",
+  });
+  const categoryType = streamCategoryType(categories.data);
+  const subCategories = await streamRequest({
+    path: `/api/v1/libraryBranch/home/subCategory/${categoryType}`,
+  });
+  const keys = streamSpecialtyKeys(subCategories.data);
+  let loaded = 0;
+  const lists = await Promise.all(
+    keys.map(async (key) => {
+      try {
+        const res = await streamRequest({
+          path: `/api/v1/libraryBranch/home/vodProgram/specialty/${key}`,
+        });
+        return streamPrograms(res.data);
+      } catch (err) {
+        console.error(err);
+        return [];
+      } finally {
+        loaded += 1;
+        setLoadingProgress((loaded * 100) / keys.length);
+      }
+    }),
+  );
+  setLoadingProgress(null);
+  return lists.flat();
+}
+// A program's title. Without one, its theme is looked up in the
+// translations for its language (each language's file is fetched once).
+async function streamProgramTitle(program, translationsFor) {
+  if (program.title) return program.title;
+  let title = streamThemeKey(program);
+  if (title && program.languageCode) {
+    try {
+      title = (await translationsFor(program.languageCode))[title];
+    } catch (err) {
+      console.error(err);
+    }
+  }
+  return (
+    title || program.subcategory_name || program.categoryProgramType || "Program"
+  );
+}
+function streamTranslations() {
+  const byLanguage = new Map();
+  return (languageCode) => {
+    if (!byLanguage.has(languageCode)) {
+      const path = `/assetsbWVkaWEK/translations/all/${languageCode}.json`;
+      byLanguage.set(
+        languageCode,
+        streamRequest({ path }).then((res) => res.data ?? {}),
+      );
+    }
+    return byLanguage.get(languageCode);
+  };
+}
+// Adds a tile for each program that can be played, lettered from B
+async function showStreamPrograms(programs) {
+  const playable = programs
+    .map((program) => ({ program, playUrl: streamPlayUrl(program) }))
+    .filter(({ playUrl }) => playUrl);
+  const translationsFor = streamTranslations();
+  const titles = await Promise.all(
+    playable.map(({ program }) => streamProgramTitle(program, translationsFor)),
+  );
+  playable.forEach(({ program, playUrl }, i) => {
+    $(".streamingVideos").append(
+      buildTile({
+        key: letterFor(i + 1).toUpperCase(),
+        title: titles[i],
+        date: program.publishedDate
+          ? new Date(Number.parseInt(program.publishedDate)).toLocaleDateString()
+          : "",
+        thumbnail: streamThumbnail(program),
+        data: streamTileData(program, playUrl),
+      }),
+    );
+  });
+  $(".streamingVideos > div").css(
+    "height",
+    rowHeight($(".streamingVideos > div").length, 4),
+  );
+}
+// A share link JW Stream refused is flagged in Settings; anything else (a
+// network drop, a server error) is temporary, so the app goes back home,
+// where scheduled launches keep being checked
+function onStreamLoadFailed(err, link) {
+  console.error(err);
+  setLoadingProgress(null);
+  if (STREAM_LINK_REJECTED.has(err?.response?.status)) {
+    $(".streamUrl")
+      .filter(function () {
+        return $(this).val() === link;
+      })
+      .addClass("is-invalid");
+    toggleScreen("overlaySettings", "show");
+    showNotice("JW Stream refused this link. Check it in Settings.");
+  } else {
+    toggleScreen("overlayPleaseWait", "hide");
+    showNotice("JW Stream could not be reached. Try again in a moment.");
+  }
+}
 $(".actions").on("click", ".btn-stream", async function () {
   // Ensure we are in the videos overlay (streaming list view)
   $("#videos>div").hide();
@@ -1351,199 +1420,15 @@ $(".actions").on("click", ".btn-stream", async function () {
   toggleScreen("videos", "hide");
   setWaitMessage("Loading JW Stream programs…");
   toggleScreen("overlayPleaseWait", "show");
+  const link = linkDetailsOf(this)[0];
   try {
     $(".streamingVideos > div:not(:first)").remove();
-    const linkToken = streamLinkToken(linkDetailsOf(this)[0]);
-    console.log("Creating axios client for link token: ", linkToken);
-    const loginRes = await axios.post(
-      "https://stream.jw.org/api/v1/auth/login/share",
-      { token: linkToken },
-      { headers: { "X-Referer": `https://stream.jw.org/${linkToken}` } },
-    );
-    console.log(
-      "POST https://stream.jw.org/api/v1/auth/login/share",
-      loginRes.status,
-      loginRes.data,
-    );
-    const whoamiRes = await axios.get(
-      "https://stream.jw.org/api/v1/auth/whoami",
-      { headers: { "X-Referer": `https://stream.jw.org/${linkToken}` } },
-    );
-    console.log(
-      "GET https://stream.jw.org/api/v1/auth/whoami",
-      whoamiRes.status,
-      whoamiRes.data,
-    );
-    const linkRes = await axios.get(
-      `https://stream.jw.org/api/v1/libraryBranch/library/link/${linkToken}`,
-      { headers: { "X-Referer": `https://stream.jw.org/${linkToken}` } },
-    );
-    console.log(
-      `GET https://stream.jw.org/api/v1/libraryBranch/library/link/${linkToken}`,
-      linkRes.status,
-      linkRes.data,
-    );
-    const categoriesRes = await axios.get(
-      "https://stream.jw.org/api/v1/libraryBranch/home/category",
-    );
-    console.log(
-      "GET https://stream.jw.org/api/v1/libraryBranch/home/category",
-      categoriesRes.status,
-      categoriesRes.data,
-    );
-    const categoryList = Array.isArray(categoriesRes.data)
-      ? categoriesRes.data
-      : categoriesRes.data && Array.isArray(categoriesRes.data.items)
-        ? categoriesRes.data.items
-        : [];
-    const categoryType =
-      (categoryList.find((x) => x && x.categoryType) || {}).categoryType ||
-      "theocraticProgram";
-    const subCatsRes = await axios.get(
-      `https://stream.jw.org/api/v1/libraryBranch/home/subCategory/${categoryType}`,
-    );
-    console.log(
-      `GET https://stream.jw.org/api/v1/libraryBranch/home/subCategory/${categoryType}`,
-      subCatsRes.status,
-      subCatsRes.data,
-    );
-    let specialtyIds = [];
-    if (subCatsRes && subCatsRes.data) {
-      if (Array.isArray(subCatsRes.data)) {
-        specialtyIds = subCatsRes.data.flatMap((x) =>
-          x.specialties.map((s) => s.key).filter(Boolean),
-        );
-      } else if (Array.isArray(subCatsRes.data.items)) {
-        specialtyIds = subCatsRes.data.items.flatMap((x) =>
-          x.specialties.map((s) => s.key).filter(Boolean),
-        );
-      }
-    }
-    let allPrograms = [];
-    for (let i = 0; i < specialtyIds.length; i++) {
-      setLoadingProgress(((i + 1) * 100) / specialtyIds.length);
-      try {
-        console.log("Fetching program for specialty ID: ", specialtyIds[i]);
-        const prog = await axios.get(
-          `https://stream.jw.org/api/v1/libraryBranch/home/vodProgram/specialty/${specialtyIds[i]}`,
-        );
-        console.log(
-          `GET https://stream.jw.org/api/v1/libraryBranch/home/vodProgram/specialty/${specialtyIds[i]}`,
-          prog.status,
-          prog.data,
-        );
-        if (prog && prog.data) allPrograms.push(prog.data);
-      } catch (error) {
-        console.error(error);
-      }
-    }
-    setLoadingProgress(null);
-    let items = [];
-    for (const p of allPrograms) {
-      let arr = [];
-      if (Array.isArray(p)) arr = p;
-      else if (Array.isArray(p.items)) arr = p.items;
-      else if (Array.isArray(p.programs)) arr = p.programs;
-      for (const it of arr) items.push(it);
-    }
-    let added = 0;
-    for (const it of items) {
-      let playUrl = it.playUrl?.url ?? null;
-      if (
-        !playUrl &&
-        Array.isArray(it.downloadUrls) &&
-        it.downloadUrls.length > 0
-      ) {
-        const preferred =
-          it.downloadUrls.find((d) => d.quality === "720") ||
-          it.downloadUrls.find((d) => d.quality === "540") ||
-          it.downloadUrls[0];
-        playUrl = preferred?.url ?? null;
-      }
-      if (!playUrl) continue;
-      const thumb =
-        typeof it.thumbnail === "string" && it.thumbnail.length > 0
-          ? it.thumbnail.startsWith("/")
-            ? "https://stream.jw.org" + it.thumbnail
-            : it.thumbnail
-          : "";
-      const pub = it.publishedDate
-        ? new Date(Number.parseInt(it.publishedDate)).toLocaleDateString()
-        : "";
-      let desc = it.title;
-      console.log("Additional fields: ", it.additionalFields);
-      if (!desc?.length && it.additionalFields) {
-        try {
-          const jsonObj = JSON.parse(it.additionalFields);
-          desc = jsonObj.themeAndSession;
-          if (it.languageCode) {
-            const i18nRes = await axios.get(
-              `https://stream.jw.org/assetsbWVkaWEK/translations/all/${it.languageCode}.json`,
-            );
-            console.log(
-              `GET https://stream.jw.org/assetsbWVkaWEK/translations/all/${it.languageCode}.json`,
-              i18nRes.status,
-              i18nRes.data,
-            );
-            const i18n = i18nRes.data;
-            desc = i18n[desc];
-          }
-        } catch (e) {
-          console.error(e);
-        }
-      }
-      if (!desc) {
-        desc = it.subcategory_name || it.categoryProgramType || "Program";
-      }
-      console.log("Description: ", desc);
-      const guid = it.key || it.guid || (it.playUrl && it.playUrl.guid) || "";
-      const specialtyGuid =
-        (it.playUrl && it.playUrl.specialtyGuid) || it.specialtyGuid || "";
-      const audioUrl = (it.playUrl && it.playUrl.audioUrl) || "";
-      const quality = (it.playUrl && it.playUrl.quality) || "undefined";
-      $(".streamingVideos").append(
-        buildTile({
-          key: String.fromCodePoint(66 + added),
-          title: desc,
-          date: pub,
-          thumbnail: thumb,
-          data: {
-            url: playUrl,
-            playurl: playUrl,
-            guid,
-            specialty: specialtyGuid,
-            audiourl: audioUrl,
-            quality,
-          },
-        }),
-      );
-      added++;
-    }
-    $(".streamingVideos > div").css(
-      "height",
-      rowHeight($(".streamingVideos > div").length, 4),
-    );
+    await loginToStream(streamLinkToken(link));
+    await showStreamPrograms(await fetchStreamPrograms());
     toggleScreen("videos");
     setShortcutScope("streaming");
   } catch (err) {
-    console.error(err);
-    setLoadingProgress(null);
-    if (STREAM_LINK_REJECTED.has(err?.response?.status)) {
-      // The share link itself was refused: flag it in Settings
-      const badLink = linkDetailsOf(this)[0];
-      $(".streamUrl")
-        .filter(function () {
-          return $(this).val() === badLink;
-        })
-        .addClass("is-invalid");
-      toggleScreen("overlaySettings", "show");
-      showNotice("JW Stream refused this link. Check it in Settings.");
-    } else {
-      // Network drop or server error: temporary, so go back home (where
-      // scheduled launches keep being checked) instead of opening Settings
-      toggleScreen("overlayPleaseWait", "hide");
-      showNotice("JW Stream could not be reached. Try again in a moment.");
-    }
+    onStreamLoadFailed(err, link);
   }
 });
 launcher.onQuickSupportProgress((percent) => {
@@ -1587,40 +1472,30 @@ $(document).on("select2:open", () => {
   document.querySelector(".select2-search__field").focus();
 });
 $(".btn-sort-schedules").on("click", function () {
-  const getCellValue = (tr, idx) => {
-    let val = $(tr).find("td").eq(idx).find("input, select").val();
-    return val == 0 ? val + 7 : val;
-  };
-  const comparer = (idx, asc) => (a, b) =>
-    ((v1, v2) =>
-      v1 !== "" && v2 !== "" && !isNaN(v1) && !isNaN(v2)
-        ? v1 - v2
-        : v1.toString().localeCompare(v2))(
-      getCellValue(asc ? a : b, idx),
-      getCellValue(asc ? b : a, idx),
-    );
+  const fieldsOf = (tr) => ({
+    triggerDay: $(tr).find(".triggerDay").val(),
+    triggerTime: $(tr).find(".triggerTime").val(),
+  });
   const table = $(".schedule tbody").get(0);
   Array.from(table.querySelectorAll("tr"))
-    .sort(comparer(1, true))
-    .sort(comparer(0, true))
+    .sort((a, b) => compareSchedules(fieldsOf(a), fieldsOf(b)))
     .forEach((tr) => table.appendChild(tr));
   $(".schedule tbody input, .schedule tbody select").last().change();
 });
 let eventSrcElem, sourceRow;
 $(".links tbody, .schedule tbody")
-  .on("dragstart", "tr", function () {
-    eventSrcElem = $(event.target).closest("tbody").get(0);
-    sourceRow = $(event.target).closest("tr");
-    if ($(event.target).closest("tr").find(".btn-delete:visible").length === 0)
-      return false;
+  .on("dragstart", "tr", function (e) {
+    eventSrcElem = $(e.target).closest("tbody").get(0);
+    sourceRow = $(e.target).closest("tr");
+    if (sourceRow.find(".btn-delete:visible").length === 0) return false;
   })
-  .on("dragover", "tr", function () {
-    event.preventDefault();
+  .on("dragover", "tr", function (e) {
+    e.preventDefault();
     try {
-      if (eventSrcElem === $(event.target).closest("tbody").get(0)) {
-        let targetRow = $(event.target).closest("tr").get(0);
+      if (eventSrcElem === $(e.target).closest("tbody").get(0)) {
+        let targetRow = $(e.target).closest("tr").get(0);
         let targetTableChildren = Array.from(
-          $(event.target).closest("tbody").get(0).children,
+          $(e.target).closest("tbody").get(0).children,
         );
         if (
           targetTableChildren.indexOf(targetRow) >

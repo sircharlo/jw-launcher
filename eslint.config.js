@@ -6,7 +6,7 @@ const globals = require("globals");
 const readonly = (names) =>
   Object.fromEntries(names.map((name) => [name, "readonly"]));
 const utilsGlobals = readonly(
-  ["links", "prefs", "schedule", "shortcuts"].flatMap((name) =>
+  ["links", "prefs", "schedule", "shortcuts", "stream"].flatMap((name) =>
     Object.keys(require(`./utils/${name}`)),
   ),
 );

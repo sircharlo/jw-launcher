@@ -98,6 +98,19 @@ function pickDueSchedule(schedules, now, handled = {}) {
   return { due, superseded: rest.map((candidate) => candidate.key) };
 }
 
+// Sort order of schedules in Settings: by day of the week from Monday
+// (triggerDay "1") to Sunday ("0"), then by time; rows without a day last
+function compareSchedules(a, b) {
+  const dayOrder = (day) => {
+    if (!isValidDay(day)) return 8;
+    return day === "0" ? 7 : Number(day);
+  };
+  return (
+    dayOrder(a.triggerDay) - dayOrder(b.triggerDay) ||
+    String(a.triggerTime ?? "").localeCompare(String(b.triggerTime ?? ""))
+  );
+}
+
 // Loaded as a plain <script> in the renderer, and via require() in tests
 if (typeof module === "object") {
   module.exports = {
@@ -110,5 +123,6 @@ if (typeof module === "object") {
     scheduleKey,
     minutesToOccurrence,
     pickDueSchedule,
+    compareSchedules,
   };
 }

@@ -32,9 +32,9 @@
     <div id="overlayInternetCheck" class="overlay justify-content-center">
       <div class="overlay-content">
         <i class="fas fa-fw fa-wifi fa-5x" aria-hidden="true"></i>
-        <p class="overlay-message" role="status">
+        <output class="overlay-message">
           Checking the internet connection…
-        </p>
+        </output>
         <i class="fas fa-circle-notch fa-spin fa-2x" aria-hidden="true"></i>
       </div>
     </div>
@@ -45,14 +45,12 @@
     >
       <div class="overlay-content">
         <i class="fas fa-fw fa-tasks fa-5x" aria-hidden="true"></i>
-        <p class="overlay-message" id="pleaseWaitMessage" role="status">
+        <output class="overlay-message" id="pleaseWaitMessage">
           Loading…
-        </p>
+        </output>
         <i class="fas fa-circle-notch fa-spin fa-2x" aria-hidden="true"></i>
         <div class="overlay-progress" data-hidden>
-          <div class="progress" id="loadingProgress">
-            <div class="progress-bar" role="progressbar"></div>
-          </div>
+          <progress id="loadingProgress" max="100" value="0" aria-label="Progress"></progress>
         </div>
       </div>
     </div>
@@ -63,9 +61,9 @@
     >
       <div class="overlay-content">
         <i class="fas fa-fw fa-wifi fa-5x text-danger" aria-hidden="true"></i>
-        <p class="overlay-message" role="status">
+        <output class="overlay-message">
           No internet connection. Trying again…
-        </p>
+        </output>
         <i
           class="fas fa-circle-notch fa-spin fa-2x text-danger"
           aria-hidden="true"
@@ -88,7 +86,7 @@
     >
       <div class="overlay-content">
         <i class="fas fa-fw fa-cloud-download-alt fa-5x" aria-hidden="true"></i>
-        <p class="overlay-message" role="status">Checking for updates…</p>
+        <output class="overlay-message">Checking for updates…</output>
         <i class="fas fa-circle-notch fa-spin fa-2x" aria-hidden="true"></i>
       </div>
     </div>
@@ -99,18 +97,9 @@
     >
       <div class="overlay-content">
         <i class="fas fa-fw fa-cloud-download-alt fa-5x" aria-hidden="true"></i>
-        <p class="overlay-message" role="status">Downloading an update…</p>
+        <output class="overlay-message">Downloading an update…</output>
         <div class="overlay-progress">
-          <div class="progress" id="updateProgress">
-            <div
-              class="progress-bar"
-              role="progressbar"
-              aria-label="Update download"
-              aria-valuemin="0"
-              aria-valuemax="100"
-              aria-valuenow="0"
-            ></div>
-          </div>
+          <progress id="updateProgress" max="100" value="0" aria-label="Update download"></progress>
         </div>
       </div>
     </div>
@@ -121,9 +110,9 @@
     >
       <div class="overlay-content">
         <i class="fas fa-fw fa-cloud-download-alt fa-5x" aria-hidden="true"></i>
-        <p class="overlay-message" role="status">
+        <output class="overlay-message">
           Update downloaded. JW Launcher is restarting to install it…
-        </p>
+        </output>
         <i
           class="fas fa-check-circle fa-2x text-success"
           aria-hidden="true"
@@ -141,11 +130,14 @@
       <div class="overlay-content">
         <i class="fas fa-fw fa-clock fa-5x" aria-hidden="true"></i>
         <h3 id="actionDesc"></h3>
-        <p class="overlay-message" id="scheduledCountdown" role="status"></p>
+        <output class="overlay-message" id="scheduledCountdown"></output>
         <div class="overlay-progress">
-          <div class="progress" id="scheduledDelayProgress">
-            <div class="progress-bar" role="progressbar"></div>
-          </div>
+          <progress
+            id="scheduledDelayProgress"
+            max="100"
+            value="0"
+            aria-label="Time before the link opens"
+          ></progress>
         </div>
         <button
           type="button"
@@ -600,10 +592,10 @@
         </div>
         <span id="savedIndicator" class="text-success" data-hidden
           ><i class="fas fa-fw fa-check" aria-hidden="true"></i>
-          <span id="savedIndicatorText" role="status">Saved</span></span
+          <output id="savedIndicatorText">Saved</output></span
         >
-        <span id="invalidHint" class="text-danger" role="status" data-hidden
-          >Fix the fields outlined in red to continue.</span
+        <output id="invalidHint" class="text-danger" data-hidden
+          >Fix the fields outlined in red to continue.</output
         >
         <button type="button" class="btn btn-secondary btnSettings">
           <i class="fas fa-fw fa-home" aria-hidden="true"></i> Go back
@@ -807,6 +799,7 @@
     <script src="./utils/schedule.js"></script>
     <script src="./utils/links.js"></script>
     <script src="./utils/prefs.js"></script>
+    <script src="./utils/stream.js"></script>
     <script src="./launcher.js"></script>
   </body>
 </html>

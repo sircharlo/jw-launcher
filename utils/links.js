@@ -24,12 +24,17 @@ function formatZoomId(value) {
 }
 
 // jw-cdn strings may contain markup such as <em>; the app only shows text.
-// Stray angle brackets left by nested or broken tags are dropped as well.
+// One pass over the characters: anything from a "<" to the next ">" is a tag
+// and is dropped, so no angle bracket survives, whatever the nesting.
 function plainText(value) {
-  return String(value ?? "")
-    .replaceAll(/<[^>]*>/g, "")
-    .replaceAll(/[<>]/g, "")
-    .trim();
+  let text = "";
+  let inTag = false;
+  for (const char of String(value ?? "")) {
+    if (char === "<") inTag = true;
+    else if (char === ">") inTag = false;
+    else if (!inTag) text += char;
+  }
+  return text.trim();
 }
 
 // Page titles from jw-cdn read like "JW Broadcasting—TV Online | Jehovah's

@@ -34,6 +34,7 @@
 - **JW Stream**: Fixed a program being requested twice on each click.
 - **JW Broadcasting**: Duplicate videos are removed. The tile has its colour back.
 - **Zoom**: Passcodes containing a comma are saved correctly.
+- **Zoom**: The passcode is optional, for meetings without one. An empty passcode is outlined in amber with a reminder, in case it was forgotten; if the meeting does have one, Zoom asks for it.
 - **Shutdown**: Now works on macOS and Linux, and reports when the system refuses.
 - **Settings**: The settings file is written safely, so a power cut can't erase it.
 - **Remote assistance**: The QuickSupport download times out after 5 minutes. On Windows, it no longer fails while QuickSupport is already open.

@@ -2,15 +2,16 @@
 const path = require("node:path");
 
 // The zoommtg: link that makes Zoom join a meeting. Built here from a fixed
-// template; the page never supplies a URL.
+// template; the page never supplies a URL. The passcode is optional: without
+// one, Zoom asks for it if the meeting has one, rather than trying it empty.
 function zoomJoinUrl(meetingId, password, name) {
   const confno = String(meetingId ?? "").replaceAll(/\D+/g, "");
   if (!confno) throw new Error("Missing Zoom meeting ID");
+  const pwd = String(password ?? "");
   return (
     "zoommtg://zoom.us/join?confno=" +
     confno +
-    "&pwd=" +
-    encodeURIComponent(String(password ?? "")) +
+    (pwd ? "&pwd=" + encodeURIComponent(pwd) : "") +
     "&uname=" +
     encodeURIComponent(String(name ?? ""))
   );

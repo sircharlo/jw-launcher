@@ -15,6 +15,10 @@ pull_request_rules:
       - "check-success=Aikido Security: check code"
       # ...and no other check may fail, including ones added later
       - "#check-failure=0"
+      # Review comments block the merge until they are resolved, including
+      # ones posted by bots such as GitHub code scanning
+      - "#review-threads-unresolved=0"
+      - "#changes-requested-reviews-by=0"
       - or:
           - author=sircharlo
           - and:

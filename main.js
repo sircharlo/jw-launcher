@@ -1,13 +1,14 @@
 const { app, BrowserWindow, dialog, ipcMain, net, shell } = require("electron"),
   { autoUpdater } = require("electron-updater"),
+  { execFile } = require("node:child_process"),
   fs = require("node:fs"),
+  os = require("node:os"),
   path = require("node:path"),
   { createConnection } = require("node:net"),
-  { pathToFileURL } = require("node:url"),
-  powerControl = require("power-control");
+  { fileURLToPath } = require("node:url");
 let win = null;
 const cookieJar = new Map();
-const indexUrl = pathToFileURL(path.join(__dirname, "index.html")).href;
+const indexPath = path.join(__dirname, "index.html");
 const prefsFile = path.join(app.getPath("userData"), "prefs.json");
 const quickSupportUrls = {
   darwin: "https://download.teamviewer.com/download/TeamViewerQS.dmg",
@@ -15,9 +16,30 @@ const quickSupportUrls = {
     "https://download.teamviewer.com/download/version_11x/teamviewer_qs.tar.gz",
   win32: "https://download.teamviewer.com/download/TeamViewerQS.exe",
 };
-// Only answer IPC coming from our own page, never from other frames or origins
+// Is this the file:// URL of our index.html? Compared as paths, not strings:
+// Chromium normalises file URLs (e.g. upper-cases the Windows drive letter,
+// percent-encodes differently), so a string match blocked every IPC call when
+// the app was started from a path like c:\...
+function isIndexUrl(url) {
+  try {
+    const file = path.normalize(fileURLToPath(String(url).split("#")[0]));
+    return process.platform === "win32"
+      ? file.toLowerCase() === indexPath.toLowerCase()
+      : file === indexPath;
+  } catch {
+    return false;
+  }
+}
+// Only answer IPC from our window's main frame showing our own page
 function fromApp(event) {
-  return !!event.senderFrame && event.senderFrame.url.split("#")[0] === indexUrl;
+  const frame = event.senderFrame;
+  if (!frame || !win || win.isDestroyed()) return false;
+  const main = win.webContents.mainFrame;
+  return (
+    frame.processId === main.processId &&
+    frame.routingId === main.routingId &&
+    isIndexUrl(frame.url)
+  );
 }
 // Messages to the renderer; a no-op before the window exists or after it closed
 function send(channel, ...args) {
@@ -52,11 +74,15 @@ function isOnline() {
     });
   });
 }
+const QUICKSUPPORT_TIMEOUT_MS = 5 * 60 * 1000;
 async function runQuickSupport(event) {
   const url = quickSupportUrls[process.platform];
   if (!url) return false;
   try {
-    const response = await net.fetch(url);
+    // A stalled download would otherwise keep the wait overlay up forever
+    const response = await net.fetch(url, {
+      signal: AbortSignal.timeout(QUICKSUPPORT_TIMEOUT_MS),
+    });
     if (!response.ok) throw new Error("HTTP " + response.status);
     const total = Number(response.headers.get("content-length")) || 0;
     const reader = response.body.getReader();
@@ -70,13 +96,110 @@ async function runQuickSupport(event) {
       if (total) event.sender.send("quickSupport:progress", (loaded / total) * 100);
     }
     const destPath = path.join(app.getPath("userData"), path.basename(url));
-    fs.writeFileSync(destPath, Buffer.concat(chunks));
+    try {
+      fs.writeFileSync(destPath, Buffer.concat(chunks));
+    } catch (e) {
+      // On Windows a QuickSupport that is still running locks its .exe:
+      // open the copy we already have instead of failing
+      if (!fs.existsSync(destPath)) throw e;
+      console.warn("Reusing existing QuickSupport download:", e.message);
+    }
     const err = await shell.openPath(destPath);
     if (err) throw new Error(err);
     return true;
   } catch (e) {
     console.error("Failed to run TeamViewer QuickSupport:", e);
     return false;
+  }
+}
+// Write to a temp file, flush it, then rename over the target, so a power
+// cut mid-write can't leave a truncated prefs.json (which reset all settings)
+function writeFileAtomic(file, data) {
+  const tmp = file + ".tmp";
+  const fd = fs.openSync(tmp, "w");
+  try {
+    fs.writeSync(fd, data);
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  try {
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    // e.g. the target is briefly locked on Windows: fall back to a plain write
+    console.warn("Atomic rename failed, writing directly:", e.message);
+    fs.writeFileSync(file, data);
+    fs.rmSync(tmp, { force: true });
+  }
+}
+function runCommand(command, args) {
+  return new Promise((resolve, reject) => {
+    execFile(command, args, (err) => {
+      if (err) reject(err instanceof Error ? err : new Error(String(err)));
+      else resolve();
+    });
+  });
+}
+// power-control ran `shutdown -h now` on macOS and Linux, which needs root,
+// and ignored its errors, so Shutdown silently did nothing there.
+async function powerOff() {
+  if (process.platform === "win32") {
+    await runCommand("shutdown", ["-s", "-t", "0"]);
+  } else if (process.platform === "darwin") {
+    // Same as Apple menu > Shut Down. The first use asks for permission to
+    // control System Events.
+    await runCommand("osascript", [
+      "-e",
+      'tell application "System Events" to shut down',
+    ]);
+  } else {
+    // systemd-logind lets the logged-in user power off; older systems may
+    // still allow shutdown(8)
+    try {
+      await runCommand("systemctl", ["poweroff"]);
+    } catch (e) {
+      console.warn("systemctl poweroff failed, trying shutdown:", e.message);
+      await runCommand("shutdown", ["-h", "now"]);
+    }
+  }
+}
+// Electron's login items only exist on Windows and macOS; on Linux, use an
+// XDG autostart entry instead.
+function setOpenAtLogin(openAtLogin) {
+  if (process.platform !== "linux") {
+    app.setLoginItemSettings({ openAtLogin });
+    return;
+  }
+  if (!app.isPackaged) return;
+  const dir = path.join(
+    process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"),
+    "autostart",
+  );
+  const file = path.join(dir, "jw-launcher.desktop");
+  try {
+    if (openAtLogin) {
+      // An AppImage runs from a temporary mount: start the AppImage itself
+      const exec = (process.env.APPIMAGE || process.execPath).replaceAll(
+        /["`$\\]/g,
+        String.raw`\$&`,
+      );
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        file,
+        [
+          "[Desktop Entry]",
+          "Type=Application",
+          "Name=JW Launcher",
+          `Exec="${exec}"`,
+          "X-GNOME-Autostart-enabled=true",
+          "",
+        ].join("\n"),
+      );
+    } else {
+      fs.rmSync(file, { force: true });
+    }
+  } catch (e) {
+    console.error("Could not update the autostart entry:", e);
   }
 }
 function registerIpc() {
@@ -88,7 +211,7 @@ function registerIpc() {
   on("prefs:write", (_event, json) => {
     if (typeof json !== "string") return;
     try {
-      fs.writeFileSync(prefsFile, json);
+      writeFileAtomic(prefsFile, json);
     } catch (e) {
       console.error(e);
     }
@@ -103,7 +226,7 @@ function registerIpc() {
     return true;
   });
   on("app:setOpenAtLogin", (_event, openAtLogin) => {
-    app.setLoginItemSettings({ openAtLogin: !!openAtLogin });
+    setOpenAtLogin(!!openAtLogin);
   });
   // URLs are built here from fixed templates; the renderer never supplies one
   handle("zoom:join", (_event, meetingId, password, name) => {
@@ -124,7 +247,15 @@ function registerIpc() {
       .catch(console.error);
   });
   handle("quickSupport:run", (event) => runQuickSupport(event));
-  on("power:off", () => powerControl.powerOff());
+  handle("power:off", () =>
+    powerOff().then(
+      () => true,
+      (e) => {
+        console.error("Shutdown failed:", e);
+        return false;
+      },
+    ),
+  );
   on("app:quit", () => app.quit());
 }
 function createUpdateWindow() {

@@ -72,14 +72,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build Electron app (no publish)
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        env:
-          GH_TOKEN: ${{ secrets.github_token }}
-        run: npm run release
+      # Pull requests only build. Pushes to main (and manual runs) also upload
+      # the build to the draft GitHub release for the version in package.json;
+      # a version that is already released is left untouched. The publish mode
+      # is explicit: electron-builder v27 drops the implicit publishing that
+      # `npm run release` relied on.
+      - name: Build Electron app
+        if: ${{ github.event_name == 'pull_request' }}
+        run: npx electron-builder --publish never
 
-      - name: Build and publish Electron app
-        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      - name: Build Electron app and upload to the draft release
+        if: ${{ github.event_name != 'pull_request' }}
         env:
           GH_TOKEN: ${{ secrets.github_token }}
-        run: npx electron-builder -p always
+        run: npx electron-builder --publish always

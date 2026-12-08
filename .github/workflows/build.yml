@@ -117,8 +117,10 @@ jobs:
         with:
           node-version: 24
 
+      # Install scripts stay off: the app has no native modules to rebuild,
+      # and electron-builder fetches its own copy of Electron to package.
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       # Pull requests only build. Pushes to main (and manual runs) also upload
       # the build to the draft GitHub release for the version in package.json;

@@ -74,15 +74,28 @@ function createFakes(userData) {
     isMinimized() {
       return false;
     }
-    setMenuBarVisibility() {}
+    // What main.js does to its window doesn't matter to these tests
+    setMenuBarVisibility() {
+      // no window to change
+    }
     loadFile(file) {
       this.loadedFile = file;
     }
-    maximize() {}
-    on() {}
-    show() {}
-    focus() {}
-    restore() {}
+    maximize() {
+      // no window to change
+    }
+    on() {
+      // no window events
+    }
+    show() {
+      // no window to change
+    }
+    focus() {
+      // no window to change
+    }
+    restore() {
+      // no window to change
+    }
   }
   const app = {
     isPackaged: false,

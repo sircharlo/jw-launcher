@@ -33,9 +33,15 @@ function offscreenElectron(electron) {
     show() {
       this.showInactive();
     }
-    focus() {}
-    maximize() {}
-    setFullScreen() {}
+    focus() {
+      // Never take the focus from the user's own windows
+    }
+    maximize() {
+      // Stay off-screen at the size given above
+    }
+    setFullScreen() {
+      // Stay off-screen at the size given above
+    }
   };
   return new Proxy(electron, {
     get: (target, name) =>

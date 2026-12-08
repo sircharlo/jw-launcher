@@ -108,17 +108,20 @@ const test = base.extend({
           }, dialogs),
       };
     });
-    for (const [i, { app, userData }] of started.entries()) {
-      // A failed test keeps a screenshot of each window it left open
-      if (testInfo.status !== testInfo.expectedStatus) {
-        await app
-          .windows()[0]
-          ?.screenshot({ path: testInfo.outputPath(`app-${i + 1}.png`) })
-          .catch(() => {});
-      }
-      await app.close().catch(() => {});
-      fs.rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    }
+    const failed = testInfo.status !== testInfo.expectedStatus;
+    await Promise.all(
+      started.map(async ({ app, userData }, i) => {
+        // A failed test keeps a screenshot of each window it left open
+        if (failed) {
+          await app
+            .windows()[0]
+            ?.screenshot({ path: testInfo.outputPath(`app-${i + 1}.png`) })
+            .catch(() => {});
+        }
+        await app.close().catch(() => {});
+        fs.rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      }),
+    );
   },
 });
 

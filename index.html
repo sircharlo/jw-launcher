@@ -1,41 +1,41 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <meta charset="utf-8" />
     <title>JW Launcher</title>
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; media-src 'self' https: blob:; connect-src https:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
+    <meta name="color-scheme" content="light dark" />
+    <script src="./theme.js"></script>
     <link
       rel="stylesheet"
-      href="node_modules/bootstrap-dark-5/dist/css/bootstrap-dark.min.css"
+      href="node_modules/bootstrap/dist/css/bootstrap.min.css"
     />
     <link
       rel="stylesheet"
       href="node_modules/@fortawesome/fontawesome-free/css/all.min.css"
     />
-    <link rel="stylesheet" href="styles.css" />
-    <meta name="color-scheme" content="light dark" />
-    <script src="node_modules/jquery/dist/jquery.min.js"></script>
-    <script src="node_modules/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="node_modules/select2/dist/js/select2.min.js"></script>
-    <script src="node_modules/inputmask/dist/jquery.inputmask.min.js"></script>
-    <script src="node_modules/axios/dist/axios.min.js"></script>
     <link
       rel="stylesheet"
       href="node_modules/select2/dist/css/select2.min.css"
     />
+    <link rel="stylesheet" href="styles.css" />
+    <script src="node_modules/jquery/dist/jquery.min.js"></script>
+    <script src="node_modules/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="node_modules/select2/dist/js/select2.min.js"></script>
+    <script src="node_modules/axios/dist/axios.min.js"></script>
   </head>
 
   <body>
     <div id="overlayInternetCheck" class="overlay justify-content-center">
-      <div class="align-self-center">
-        <div class="align-self-center fa-5x" role="status">
-          <i class="fas fa-fw fa-wifi"></i>
-        </div>
-        <div class="align-self-center fa-2x" role="status">
-          <i class="fas fa-circle-notch fa-spin"></i>
-        </div>
+      <div class="overlay-content">
+        <i class="fas fa-fw fa-wifi fa-5x" aria-hidden="true"></i>
+        <p class="overlay-message" role="status">
+          Checking the internet connection…
+        </p>
+        <i class="fas fa-circle-notch fa-spin fa-2x" aria-hidden="true"></i>
       </div>
     </div>
     <div
@@ -43,14 +43,13 @@
       class="overlay justify-content-center"
       data-hidden
     >
-      <div class="align-self-center">
-        <div class="align-self-center fa-5x" role="status">
-          <i class="fas fa-fw fa-tasks"></i>
-        </div>
-        <div class="align-self-center fa-2x" role="status">
-          <i class="fas fa-circle-notch fa-spin"></i>
-        </div>
-        <div class="align-self-center" role="status" data-hidden>
+      <div class="overlay-content">
+        <i class="fas fa-fw fa-tasks fa-5x" aria-hidden="true"></i>
+        <p class="overlay-message" id="pleaseWaitMessage" role="status">
+          Loading…
+        </p>
+        <i class="fas fa-circle-notch fa-spin fa-2x" aria-hidden="true"></i>
+        <div class="overlay-progress" data-hidden>
           <div class="progress" id="loadingProgress">
             <div class="progress-bar" role="progressbar"></div>
           </div>
@@ -62,13 +61,24 @@
       class="overlay justify-content-center"
       data-hidden
     >
-      <div class="align-self-center">
-        <div class="align-self-center fa-5x" role="status">
-          <i class="fas fa-fw fa-wifi"></i>
-        </div>
-        <div class="align-self-center text-danger fa-2x" role="status">
-          <i class="fas fa-circle-notch fa-spin"></i>
-        </div>
+      <div class="overlay-content">
+        <i class="fas fa-fw fa-wifi fa-5x text-danger" aria-hidden="true"></i>
+        <p class="overlay-message" role="status">
+          No internet connection. Trying again…
+        </p>
+        <i
+          class="fas fa-circle-notch fa-spin fa-2x text-danger"
+          aria-hidden="true"
+        ></i>
+        <button
+          type="button"
+          class="btn btn-outline-secondary"
+          id="btnOfflineQuit"
+          data-hidden
+        >
+          <i class="fas fa-fw fa-times" aria-hidden="true"></i> Close JW
+          Launcher
+        </button>
       </div>
     </div>
     <div
@@ -76,13 +86,10 @@
       class="overlay justify-content-center"
       data-hidden
     >
-      <div class="align-self-center">
-        <div class="align-self-center fa-5x" role="status">
-          <i class="fas fa-fw fa-wifi"></i>
-        </div>
-        <div class="align-self-center text-success fa-2x" role="status">
-          <i class="fas fa-check-circle"></i>
-        </div>
+      <div class="overlay-content">
+        <i class="fas fa-fw fa-cloud-download-alt fa-5x" aria-hidden="true"></i>
+        <p class="overlay-message" role="status">Checking for updates…</p>
+        <i class="fas fa-circle-notch fa-spin fa-2x" aria-hidden="true"></i>
       </div>
     </div>
     <div
@@ -90,12 +97,20 @@
       class="overlay justify-content-center"
       data-hidden
     >
-      <div class="align-self-center">
-        <div class="align-self-center fa-5x" role="status">
-          <i class="fas fa-fw fa-cloud-download-alt"></i>
-        </div>
-        <div class="align-self-center text-warning fa-2x" role="status">
-          <i class="fas fa-circle-notch fa-spin"></i>
+      <div class="overlay-content">
+        <i class="fas fa-fw fa-cloud-download-alt fa-5x" aria-hidden="true"></i>
+        <p class="overlay-message" role="status">Downloading an update…</p>
+        <div class="overlay-progress">
+          <div class="progress" id="updateProgress">
+            <div
+              class="progress-bar"
+              role="progressbar"
+              aria-label="Update download"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="0"
+            ></div>
+          </div>
         </div>
       </div>
     </div>
@@ -104,37 +119,42 @@
       class="overlay justify-content-center"
       data-hidden
     >
-      <div class="align-self-center">
-        <div class="align-self-center fa-5x" role="status">
-          <i class="fas fa-fw fa-cloud-download-alt"></i>
-        </div>
-        <div class="align-self-center text-success fa-2x" role="status">
-          <i class="fas fa-check-circle"></i>
-        </div>
+      <div class="overlay-content">
+        <i class="fas fa-fw fa-cloud-download-alt fa-5x" aria-hidden="true"></i>
+        <p class="overlay-message" role="status">
+          Update downloaded. JW Launcher is restarting to install it…
+        </p>
+        <i
+          class="fas fa-check-circle fa-2x text-success"
+          aria-hidden="true"
+        ></i>
       </div>
     </div>
     <div
       id="overlayScheduledAction"
       class="overlay justify-content-center"
+      role="alertdialog"
+      aria-labelledby="actionDesc"
+      aria-describedby="scheduledCountdown"
       data-hidden
     >
-      <div class="align-self-center">
-        <div class="align-self-center fa-5x" role="status">
-          <i class="fas fa-fw fa-clock"></i>
-        </div>
-        <div class="align-self-center" role="status">
-          <h3 id="actionDesc"></h3>
-        </div>
-        <div class="align-self-center" role="status">
+      <div class="overlay-content">
+        <i class="fas fa-fw fa-clock fa-5x" aria-hidden="true"></i>
+        <h3 id="actionDesc"></h3>
+        <p class="overlay-message" id="scheduledCountdown" role="status"></p>
+        <div class="overlay-progress">
           <div class="progress" id="scheduledDelayProgress">
             <div class="progress-bar" role="progressbar"></div>
           </div>
         </div>
-        <div class="align-self-center fa-2x" role="status">
-          <button type="button" class="btn btn-danger">
-            <i class="fas fa-fw fa-hand-paper"></i>
-          </button>
-        </div>
+        <button
+          type="button"
+          class="btn btn-danger btn-lg"
+          id="btnCancelScheduled"
+        >
+          <i class="fas fa-fw fa-hand-paper" aria-hidden="true"></i> Cancel
+          <kbd>Esc</kbd>
+        </button>
       </div>
     </div>
     <div
@@ -142,9 +162,15 @@
       class="flex-column p-2 overlay"
       data-hidden
     >
-      <div
-        class="flex-column flex-grow-1 w-100 flex scroll-y"
-      >
+      <div class="flex-column flex-grow-1 w-100 flex scroll-y">
+        <div class="alert alert-info" id="welcomeAlert" data-hidden>
+          <h2 class="h5 alert-heading">Welcome to JW Launcher!</h2>
+          <p class="mb-0">
+            Add the links to your meetings below: each one becomes a large
+            button on the home screen. When you are done, press
+            <strong>Go back</strong>.
+          </p>
+        </div>
         <div class="accordion" id="settingsAccordion">
           <div class="accordion-item">
             <h2 class="accordion-header" id="headingUser">
@@ -165,7 +191,7 @@
               aria-labelledby="headingUser"
             >
               <div class="accordion-body">
-                <table class="table table-sm table-hover">
+                <table class="table table-hover" role="presentation">
                   <tbody>
                     <tr>
                       <td class="col-3">
@@ -178,10 +204,14 @@
                       <td>
                         <input
                           type="text"
-                          class="form-control form-control-sm"
+                          class="form-control"
                           id="username"
-                          required
+                          aria-describedby="usernameHelp"
                         />
+                        <small id="usernameHelp" class="form-text"
+                          >The name others see in Zoom meetings. Needed when
+                          you have a Zoom link.</small
+                        >
                       </td>
                     </tr>
                     <tr>
@@ -196,15 +226,39 @@
                         <select
                           class="form-select select-full"
                           id="broadcastLang"
+                          aria-describedby="broadcastLangHelp"
                         >
                           <option></option>
                         </select>
+                        <small id="broadcastLangHelp" class="form-text"
+                          >Leave empty to hide the JW Broadcasting
+                          button.</small
+                        >
+                      </td>
+                    </tr>
+                    <tr>
+                      <td class="col-3">
+                        <div class="desc">
+                          <label for="labelBroadcast" class="w-100"
+                            >JW Broadcasting button label</label
+                          >
+                        </div>
+                      </td>
+                      <td>
+                        <input
+                          type="text"
+                          class="form-control"
+                          id="labelBroadcast"
+                          placeholder="Use the JW Broadcasting title"
+                        />
                       </td>
                     </tr>
                     <tr class="onOffToggle">
                       <td class="col-3">
                         <div class="desc">
-                          <label for="autoRunAtBoot">Autorun at startup</label>
+                          <label for="autoRunAtBoot"
+                            >Start JW Launcher when the computer starts</label
+                          >
                         </div>
                       </td>
                       <td>
@@ -214,10 +268,6 @@
                             class="form-check-input optional-action-enabled"
                             id="autoRunAtBoot"
                           />
-                          <label
-                            class="form-check-label"
-                            for="enableSettings"
-                          ></label>
                         </div>
                       </td>
                     </tr>
@@ -233,7 +283,7 @@
                 type="button"
                 data-bs-toggle="collapse"
                 data-bs-target="#collapseMediaLinks"
-                aria-expanded="false"
+                aria-expanded="true"
                 aria-controls="collapseMediaLinks"
               >
                 Links to meetings and special events
@@ -245,24 +295,23 @@
               aria-labelledby="headingMediaLinks"
             >
               <div class="accordion-body">
-                <table class="table table-sm links table-hover">
+                <table class="table links table-hover">
                   <thead>
                     <tr class="text-start">
                       <th scope="col" class="col-3">Link type</th>
-                      <th scope="col" class="col-3">Label</th>
-                      <th scope="col" class="col-5">Connection details</th>
-                      <th scope="col" class="col-1 text-end">
-                        <button
-                          type="button"
-                          class="btn btn-success btn-sm btn-add-link"
-                        >
-                          <i class="fas fa-plus"></i>
-                        </button>
+                      <th scope="col" class="col-3">Button label</th>
+                      <th scope="col" class="col-4">Connection details</th>
+                      <th scope="col" class="col-2 text-end">
+                        <span class="visually-hidden">Order and delete</span>
                       </th>
                     </tr>
                   </thead>
                   <tbody></tbody>
                 </table>
+                <button type="button" class="btn btn-success btn-add-link">
+                  <i class="fas fa-fw fa-plus" aria-hidden="true"></i> Add a
+                  link
+                </button>
                 <input id="linkArray" type="hidden" />
               </div>
             </div>
@@ -274,7 +323,7 @@
                 type="button"
                 data-bs-toggle="collapse"
                 data-bs-target="#collapseSchedule"
-                aria-expanded="false"
+                aria-expanded="true"
                 aria-controls="collapseSchedule"
               >
                 Schedule
@@ -286,30 +335,35 @@
               aria-labelledby="headingSchedule"
             >
               <div class="accordion-body">
-                <table class="table table-sm schedule table-hover">
+                <p class="form-text mt-0">
+                  A scheduled link opens by itself, after a 10-second
+                  countdown, when the home screen is showing between 30
+                  minutes before and 105 minutes after the time you set.
+                </p>
+                <table class="table schedule table-hover">
                   <thead>
                     <tr class="text-start">
                       <th scope="col" class="col-3">Day</th>
-                      <th scope="col" class="col-1">Time</th>
-                      <th scope="col" class="col-7">Action to trigger</th>
-                      <th scope="col" class="col-1 text-end">
-                        <button
-                          type="button"
-                          class="btn btn-light btn-sm btn-sort-schedules me-1 text-dark"
-                        >
-                          <i class="fas fa-sort-amount-up"></i>
-                        </button>
-                        <button
-                          type="button"
-                          class="btn btn-success btn-sm btn-add-schedule"
-                        >
-                          <i class="fas fa-plus"></i>
-                        </button>
+                      <th scope="col" class="col-2">Time</th>
+                      <th scope="col" class="col-5">Link to open</th>
+                      <th scope="col" class="col-2 text-end">
+                        <span class="visually-hidden">Order and delete</span>
                       </th>
                     </tr>
                   </thead>
                   <tbody></tbody>
                 </table>
+                <button type="button" class="btn btn-success btn-add-schedule">
+                  <i class="fas fa-fw fa-plus" aria-hidden="true"></i> Add a
+                  schedule
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-outline-secondary btn-sort-schedules ms-1"
+                >
+                  <i class="fas fa-fw fa-sort-amount-up" aria-hidden="true"></i>
+                  Sort by day and time
+                </button>
                 <input id="scheduleArray" type="hidden" />
               </div>
             </div>
@@ -321,7 +375,7 @@
                 type="button"
                 data-bs-toggle="collapse"
                 data-bs-target="#collapseActions"
-                aria-expanded="false"
+                aria-expanded="true"
                 aria-controls="collapseActions"
               >
                 Action buttons
@@ -333,28 +387,28 @@
               aria-labelledby="headingActions"
             >
               <div class="accordion-body">
-                <table class="table table-sm table-hover">
+                <table class="table table-hover">
                   <thead>
                     <tr class="text-start">
                       <th scope="col" class="col-3">Action</th>
-                      <th scope="col" class="col-6">Label</th>
+                      <th scope="col" class="col-6">Button label</th>
                       <th scope="col" class="col-1 text-center">Shortcut</th>
-                      <th scope="col" class="col-1 text-center">Confirm?</th>
+                      <th scope="col" class="col-1 text-center">Ask first</th>
                       <th scope="col" class="col-1 text-end">Show</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr class="onOffToggle">
                       <td>
-                        <div class="desc">Shutdown computer</div>
+                        <div class="desc">Shut down this computer</div>
                       </td>
                       <td>
                         <input
                           type="text"
-                          class="form-control form-control-sm"
+                          class="form-control"
                           placeholder="Shutdown"
                           id="labelShutdown"
-                          required
+                          aria-label="Shutdown button label"
                         />
                       </td>
                       <td class="text-center">
@@ -363,11 +417,8 @@
                             type="checkbox"
                             class="form-check-input optional-action-enabled"
                             id="enableShortcutShutdown"
+                            aria-label="Keyboard shortcut for Shutdown"
                           />
-                          <label
-                            class="form-check-label"
-                            for="enableShortcutShutdown"
-                          ></label>
                         </div>
                       </td>
                       <td class="text-center">
@@ -376,11 +427,8 @@
                             type="checkbox"
                             class="form-check-input"
                             id="confirmShutdown"
+                            aria-label="Ask before shutting down"
                           />
-                          <label
-                            class="form-check-label"
-                            for="confirmShutdown"
-                          ></label>
                         </div>
                       </td>
                       <td>
@@ -389,25 +437,24 @@
                             type="checkbox"
                             class="form-check-input optional-action-enabled"
                             id="enableShutdown"
+                            aria-label="Show the Shutdown button"
                           />
-                          <label
-                            class="form-check-label"
-                            for="enableShutdown"
-                          ></label>
                         </div>
                       </td>
                     </tr>
                     <tr class="onOffToggle">
                       <td>
-                        <div class="desc">Initiate TeamViewer session</div>
+                        <div class="desc">
+                          Remote assistance (TeamViewer QuickSupport)
+                        </div>
                       </td>
                       <td>
                         <input
                           type="text"
-                          class="form-control form-control-sm"
+                          class="form-control"
                           placeholder="Remote assistance"
                           id="labelRemoteAssistance"
-                          required
+                          aria-label="Remote assistance button label"
                         />
                       </td>
                       <td class="text-center">
@@ -416,11 +463,8 @@
                             type="checkbox"
                             class="form-check-input optional-action-enabled"
                             id="enableShortcutRemoteAssistance"
+                            aria-label="Keyboard shortcut for Remote assistance"
                           />
-                          <label
-                            class="form-check-label"
-                            for="enableShortcutRemoteAssistance"
-                          ></label>
                         </div>
                       </td>
                       <td class="text-center">
@@ -429,11 +473,8 @@
                             type="checkbox"
                             class="form-check-input"
                             id="confirmRemoteAssistance"
+                            aria-label="Ask before starting remote assistance"
                           />
-                          <label
-                            class="form-check-label"
-                            for="confirmRemoteAssistance"
-                          ></label>
                         </div>
                       </td>
                       <td>
@@ -442,25 +483,22 @@
                             type="checkbox"
                             class="form-check-input optional-action-enabled"
                             id="enableRemoteAssistance"
+                            aria-label="Show the Remote assistance button"
                           />
-                          <label
-                            class="form-check-label"
-                            for="enableRemoteAssistance"
-                          ></label>
                         </div>
                       </td>
                     </tr>
                     <tr class="onOffToggle">
                       <td>
-                        <div class="desc">Configure application settings</div>
+                        <div class="desc">Open these settings</div>
                       </td>
                       <td>
                         <input
                           type="text"
-                          class="form-control form-control-sm"
+                          class="form-control"
                           placeholder="Settings"
                           id="labelSettings"
-                          required
+                          aria-label="Settings button label"
                         />
                       </td>
                       <td class="text-center">
@@ -469,11 +507,8 @@
                             type="checkbox"
                             class="form-check-input optional-action-enabled"
                             id="enableShortcutSettings"
+                            aria-label="Keyboard shortcut for Settings"
                           />
-                          <label
-                            class="form-check-label"
-                            for="enableShortcutSettings"
-                          ></label>
                         </div>
                       </td>
                       <td class="text-center">
@@ -482,12 +517,9 @@
                             type="checkbox"
                             class="form-check-input"
                             id="confirmSettings"
+                            aria-label="Ask before opening settings (not available)"
                             disabled
                           />
-                          <label
-                            class="form-check-label"
-                            for="confirmSettings"
-                          ></label>
                         </div>
                       </td>
                       <td>
@@ -498,25 +530,22 @@
                             checked
                             disabled
                             id="enableSettings"
+                            aria-label="Show the Settings button (always shown)"
                           />
-                          <label
-                            class="form-check-label"
-                            for="enableSettings"
-                          ></label>
                         </div>
                       </td>
                     </tr>
                     <tr class="onOffToggle">
                       <td>
-                        <div class="desc">Close application</div>
+                        <div class="desc">Close JW Launcher</div>
                       </td>
                       <td>
                         <input
                           type="text"
-                          class="form-control form-control-sm"
+                          class="form-control"
                           placeholder="Close"
                           id="labelClose"
-                          required
+                          aria-label="Close button label"
                         />
                       </td>
                       <td class="text-center">
@@ -525,11 +554,8 @@
                             type="checkbox"
                             class="form-check-input optional-action-enabled"
                             id="enableShortcutClose"
+                            aria-label="Keyboard shortcut for Close"
                           />
-                          <label
-                            class="form-check-label"
-                            for="enableShortcutClose"
-                          ></label>
                         </div>
                       </td>
                       <td class="text-center">
@@ -538,11 +564,8 @@
                             type="checkbox"
                             class="form-check-input"
                             id="confirmClose"
+                            aria-label="Ask before closing JW Launcher"
                           />
-                          <label
-                            class="form-check-label"
-                            for="confirmClose"
-                          ></label>
                         </div>
                       </td>
                       <td>
@@ -551,11 +574,8 @@
                             type="checkbox"
                             class="form-check-input optional-action-enabled"
                             id="enableClose"
+                            aria-label="Show the Close button"
                           />
-                          <label
-                            class="form-check-label"
-                            for="enableClose"
-                          ></label>
                         </div>
                       </td>
                     </tr>
@@ -566,23 +586,28 @@
           </div>
         </div>
       </div>
-      <div class="align-items-start mt-2 flex">
-        <div class="col-4">
-          <button type="button" class="btn btn-primary" id="btnExport">
-            <i class="fas fa-fw fa-file-export"></i> Export settings file
-          </button>
+      <div class="settings-footer mt-2">
+        <button type="button" class="btn btn-outline-primary" id="btnExport">
+          <i class="fas fa-fw fa-file-export" aria-hidden="true"></i> Export
+          settings
+        </button>
+        <button type="button" class="btn btn-outline-primary" id="btnImport">
+          <i class="fas fa-fw fa-file-import" aria-hidden="true"></i> Import
+          settings
+        </button>
+        <div id="version" class="flex-fill justify-content-center">
+          <span class="badge text-bg-secondary"></span>
         </div>
-        <div
-          id="version"
-          class="align-items-center justify-content-center pt-3 flex-fill col-4"
+        <span id="savedIndicator" class="text-success" data-hidden
+          ><i class="fas fa-fw fa-check" aria-hidden="true"></i>
+          <span id="savedIndicatorText" role="status">Saved</span></span
         >
-          <span class="badge bg-secondary"></span>
-        </div>
-        <div class="col-4 text-end">
-          <button type="button" class="btn btn-secondary btnSettings">
-            <i class="fas fa-fw fa-home"></i> Go back
-          </button>
-        </div>
+        <span id="invalidHint" class="text-danger" role="status" data-hidden
+          >Fix the fields outlined in red to continue.</span
+        >
+        <button type="button" class="btn btn-secondary btnSettings">
+          <i class="fas fa-fw fa-home" aria-hidden="true"></i> Go back
+        </button>
       </div>
     </div>
     <div id="home" class="flex-column h-100 pb-2">
@@ -602,6 +627,7 @@
       >
         <div class="flex-grow-1 h-100">
           <button
+            type="button"
             class="btn btn-danger d-flex align-items-center justify-content-center w-100 h-100 position-relative"
             id="btnShutdown"
           >
@@ -610,13 +636,14 @@
               id="kbdShutdown"
             ></div>
             <div class="text-center">
-              <div><i class="fas fa-fw fa-power-off"></i></div>
+              <div><i class="fas fa-fw fa-power-off" aria-hidden="true"></i></div>
               <div><span id="lblShutdown"></span></div>
             </div>
           </button>
         </div>
         <div class="flex-grow-1 h-100">
           <button
+            type="button"
             class="btn btn-info d-flex align-items-center justify-content-center w-100 h-100 position-relative"
             id="btnRemoteAssistance"
           >
@@ -625,21 +652,26 @@
               id="kbdRemoteAssistance"
             ></div>
             <div class="text-center">
-              <div><i class="fas fa-fw fa-hands-helping"></i></div>
+              <div>
+                <i class="fas fa-fw fa-hands-helping" aria-hidden="true"></i>
+              </div>
               <div><span id="lblRemoteAssistance"></span></div>
             </div>
           </button>
         </div>
         <div class="flex-grow-1 h-100" data-hidden>
           <button
+            type="button"
             class="btn btn-warning col h-100 justify-content-center w-100"
             id="btn-mac-update"
           >
-            <i class="fas fa-fw fa-exclamation-triangle"></i> Update available!
+            <i class="fas fa-fw fa-exclamation-triangle" aria-hidden="true"></i>
+            Update available: download it
           </button>
         </div>
         <div class="flex-grow-1 h-100">
           <button
+            type="button"
             class="btn btn-secondary d-flex align-items-center justify-content-center w-100 h-100 position-relative"
             id="btnSettings"
           >
@@ -648,7 +680,7 @@
               id="kbdSettings"
             ></div>
             <div class="text-center">
-              <div><i class="fas fa-fw fa-user-cog"></i></div>
+              <div><i class="fas fa-fw fa-user-cog" aria-hidden="true"></i></div>
               <div><span id="lblSettings"></span></div>
             </div>
           </button>
@@ -659,6 +691,7 @@
           data-hidden
         >
           <button
+            type="button"
             class="btn btn-warning d-flex align-items-center justify-content-center w-100 h-100 position-relative"
             id="btnClose"
           >
@@ -667,7 +700,7 @@
               id="kbdClose"
             ></div>
             <div class="text-center">
-              <div><i class="fas fa-fw fa-times"></i></div>
+              <div><i class="fas fa-fw fa-times" aria-hidden="true"></i></div>
               <div><span id="lblClose"></span></div>
             </div>
           </button>
@@ -680,9 +713,14 @@
         class="overlay flex-column bg-dark"
         data-hidden
       >
-        <div id="closeButton" class="bg-danger">
+        <button
+          type="button"
+          id="closeButton"
+          class="btn btn-danger"
+          aria-label="Close the video"
+        >
           <kbd>X</kbd>
-        </div>
+        </button>
       </div>
       <div
         class="align-items-center h-100 justify-content-center px-2"
@@ -692,18 +730,16 @@
           class="featuredVideos g-2 h-100 justify-content-center row row-cols-5 pt-2"
         >
           <div class="mt-0 pt-2">
-            <div class="h-100 rounded go-home p-2" id="btnGoHome">
-              <div class="flex-column flex-fill h-100 rounded lblGoHome">
-                <div class="flex-row">
-                  <h5><kbd>A</kbd></h5>
-                </div>
-                <div
-                  class="align-items-center flex-fill flex-row flex"
-                >
-                  <h5 id="lblGoHome"></h5>
-                </div>
-              </div>
-            </div>
+            <button
+              type="button"
+              class="tile go-home rounded h-100 w-100"
+              id="btnGoHome"
+            >
+              <span class="tile-body">
+                <kbd class="tile-key">A</kbd>
+                <span class="tile-title" id="lblGoHome">Go back</span>
+              </span>
+            </button>
           </div>
         </div>
       </div>
@@ -715,18 +751,16 @@
           class="streamingVideos g-2 h-100 justify-content-center row row-cols-4 pt-2"
         >
           <div class="mt-0 pt-2">
-            <div class="h-100 rounded go-home p-2" id="btnGoHome2">
-              <div class="flex-column flex-fill h-100 rounded lblGoHome2">
-                <div class="flex-row">
-                  <h5><kbd>A</kbd></h5>
-                </div>
-                <div
-                  class="align-items-center flex-fill flex-row flex"
-                >
-                  <h5 id="lblGoHome2"></h5>
-                </div>
-              </div>
-            </div>
+            <button
+              type="button"
+              class="tile go-home rounded h-100 w-100"
+              id="btnGoHome2"
+            >
+              <span class="tile-body">
+                <kbd class="tile-key">A</kbd>
+                <span class="tile-title" id="lblGoHome2">Go back</span>
+              </span>
+            </button>
           </div>
         </div>
       </div>
@@ -734,26 +768,44 @@
     <div
       id="overlayConfirm"
       class="overlay justify-content-center"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="overlayConfirmMessage"
       data-hidden
     >
-      <div class="align-self-center text-center">
-        <div class="mb-3">
-          <h4 id="overlayConfirmMessage"></h4>
-        </div>
-        <div class="d-flex gap-2 justify-content-center">
-          <button type="button" class="btn btn-success" id="overlayConfirmYes">
-            <span class="me-2"><kbd>Y</kbd></span
-            >Yes
+      <div class="overlay-content">
+        <h4 id="overlayConfirmMessage"></h4>
+        <div class="confirm-buttons">
+          <button
+            type="button"
+            class="btn btn-lg btn-success"
+            id="overlayConfirmYes"
+          >
+            <kbd>Y</kbd> Yes
           </button>
-          <button type="button" class="btn btn-secondary" id="overlayConfirmNo">
-            <span class="me-2"><kbd>N</kbd></span
-            >No
+          <button
+            type="button"
+            class="btn btn-lg btn-secondary"
+            id="overlayConfirmNo"
+          >
+            <kbd>N</kbd> No
           </button>
         </div>
       </div>
     </div>
+    <div id="notice" class="alert alert-danger" role="alert" data-hidden>
+      <i class="fas fa-fw fa-exclamation-triangle" aria-hidden="true"></i>
+      <span id="noticeText"></span>
+      <button
+        type="button"
+        class="btn-close"
+        id="noticeClose"
+        aria-label="Dismiss"
+      ></button>
+    </div>
     <script src="./utils/shortcuts.js"></script>
     <script src="./utils/schedule.js"></script>
+    <script src="./utils/links.js"></script>
     <script src="./launcher.js"></script>
   </body>
 </html>

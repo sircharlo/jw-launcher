@@ -175,8 +175,8 @@ body {
 
 /* Link tiles keep black text on their light colours in both colour modes.
    In small tiles (many links, small window) the text gets smaller, so the
-   letter and three lines of label always fit: about 5.25em of text plus
-   1.5rem of padding. */
+   letter (1.2em) and three lines of label (4em in Segoe UI) always fit,
+   with 1.5rem of padding. */
 .actions .btn {
   cursor: pointer;
   color: #000;
@@ -194,18 +194,41 @@ body {
   color: #fff;
 }
 
-/* The clamp needs overflow: hidden, which cuts off the bottom of g, p and y
-   when the line box is shorter than the font's ascent + descent (Segoe UI
-   needs about 1.33): 1.4 leaves room for them, as for the video tiles. */
-.link-label {
-  line-height: 1.4;
+/* Link and video tile labels are cut to a few lines, which needs overflow:
+   hidden, and that also cuts off any part of a letter outside the label's box.
+   - line-height: normal makes each line as tall as its fonts say their letters
+     reach: about 1.33em in Segoe UI, more for scripts such as Burmese. So the
+     bottom of g, p, y or of a Burmese letter stays inside, and nothing of the
+     first hidden line shows. (A fixed 1.2 cut off descenders; 1.4 still cut
+     off Burmese ones.)
+   - Padding gives room to letters that reach past their own width, like the
+     tail of a j starting a line or a k ending one. */
+.link-label,
+.tile-title {
+  line-height: normal;
   margin-block: auto;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
   overflow: hidden;
   overflow-wrap: anywhere;
+}
+
+/* Chromium centres the last line before adding the "…" after it, so the "…"
+   can stick out by half its width (0.37em) past the text: 0.4em of padding
+   keeps it inside. */
+.link-label {
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  padding-inline: 0.4em;
+}
+
+/* Video titles start at the left, where the "…" fits; the negative margin
+   keeps them in line with the letter and date above and below */
+.tile-title {
+  -webkit-line-clamp: 5;
+  line-clamp: 5;
+  padding-inline: 0.15em;
+  margin-inline: -0.15em;
 }
 
 .advanced-actions .btn {
@@ -238,16 +261,6 @@ body {
   flex: 1;
   width: 100%;
   padding: 0.5rem;
-}
-
-.tile-title {
-  margin-block: auto;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 5;
-  line-clamp: 5;
-  overflow: hidden;
-  overflow-wrap: anywhere;
 }
 
 .tile-date {

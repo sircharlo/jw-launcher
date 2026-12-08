@@ -43,6 +43,35 @@ function shortBroadcastTitle(title) {
   return plainText(plainText(title).split("|")[0]) || "JW Broadcasting";
 }
 
+// The JW Stream field already shows the https://fle.stream.jw.org/ prefix,
+// so a pasted full link is cut down to its last part
+function streamLinkInput(value) {
+  const text = String(value ?? "").trim();
+  return text.startsWith("https://") ? text.split("/").pop() : text;
+}
+
+// The share token JW Stream's API expects: the last part of the link
+function streamLinkToken(value) {
+  let text = String(value ?? "");
+  try {
+    text = decodeURIComponent(text);
+  } catch {
+    // A stray "%" isn't an escape: use the text as typed
+  }
+  return text.split("/").at(-1);
+}
+
+// The connection details stored on a link button, as an array of strings
+// (JSON, so a comma in a password survives); [] if unreadable
+function parseLinkDetails(text) {
+  try {
+    const details = JSON.parse(text || "[]");
+    return Array.isArray(details) ? details : [];
+  } catch {
+    return [];
+  }
+}
+
 // Loaded as a plain <script> in the renderer, and via require() in tests
 if (typeof module === "object") {
   module.exports = {
@@ -51,5 +80,8 @@ if (typeof module === "object") {
     formatZoomId,
     plainText,
     shortBroadcastTitle,
+    streamLinkInput,
+    streamLinkToken,
+    parseLinkDetails,
   };
 }

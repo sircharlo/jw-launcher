@@ -17,13 +17,14 @@ jobs:
       - name: Check out Git repository
         uses: actions/checkout@v5.0.0
 
-      - name: Install Node.js, NPM and Yarn
+      - name: Install Node.js and npm
         uses: actions/setup-node@v6
         with:
-          check-latest: true
+          node-version: 24
 
+      # No install scripts: nothing is built here
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Lint
         run: npm run lint
@@ -35,16 +36,63 @@ jobs:
       - name: Check out Git repository
         uses: actions/checkout@v5.0.0
 
-      - name: Install Node.js, NPM and Yarn
+      - name: Install Node.js and npm
         uses: actions/setup-node@v6
         with:
-          check-latest: true
+          node-version: 24
 
+      # No install scripts: nothing is built here
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
-      - name: Run tests
-        run: npm test
+      # Fails if the unit tests cover less than 90% of utils/, main/ and main.js
+      - name: Run unit tests with coverage
+        run: npm run coverage
+
+  e2e:
+    runs-on: ${{ matrix.os }}
+    needs: lint
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    steps:
+      - name: Check out Git repository
+        uses: actions/checkout@v5.0.0
+
+      - name: Install Node.js and npm
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      # No install scripts: nothing is built here
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Download Electron
+        run: node node_modules/electron/install.js
+
+      # Ubuntu 24.04 blocks the unprivileged user namespaces that Chromium's
+      # sandbox needs, and has no display: xvfb-run provides one
+      - name: Allow Chromium's sandbox
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Run end-to-end tests
+        if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum npm run test:e2e
+
+      - name: Run end-to-end tests
+        if: runner.os != 'Linux'
+        run: npm run test:e2e
+
+      - name: Keep the screenshots of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results-${{ matrix.os }}
+          path: test-results/
+          retention-days: 7
 
   release:
     runs-on: ${{ matrix.os }}
@@ -64,10 +112,10 @@ jobs:
       - name: Get latest CMake and ninja
         uses: lukka/get-cmake@f176ccd3f28bda569c43aae4894f06b2435a3375 # latest
 
-      - name: Install Node.js, NPM and Yarn
+      - name: Install Node.js and npm
         uses: actions/setup-node@v6
         with:
-          check-latest: true
+          node-version: 24
 
       - name: Install dependencies
         run: npm ci

@@ -5,7 +5,7 @@ const { app, BrowserWindow, dialog, ipcMain, net, shell } = require("electron"),
   { createConnection } = require("node:net"),
   { pathToFileURL } = require("node:url"),
   powerControl = require("power-control");
-var win = {};
+let win = null;
 const cookieJar = new Map();
 const indexUrl = pathToFileURL(path.join(__dirname, "index.html")).href;
 const prefsFile = path.join(app.getPath("userData"), "prefs.json");
@@ -18,6 +18,10 @@ const quickSupportUrls = {
 // Only answer IPC coming from our own page, never from other frames or origins
 function fromApp(event) {
   return !!event.senderFrame && event.senderFrame.url.split("#")[0] === indexUrl;
+}
+// Messages to the renderer; a no-op before the window exists or after it closed
+function send(channel, ...args) {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
 }
 function handle(channel, listener) {
   ipcMain.handle(channel, (event, ...args) => {
@@ -115,9 +119,9 @@ function registerIpc() {
     );
   });
   on("shell:openReleasesPage", () => {
-    shell.openExternal(
-      "https://github.com/sircharlo/jw-launcher/releases/latest",
-    );
+    shell
+      .openExternal("https://github.com/sircharlo/jw-launcher/releases/latest")
+      .catch(console.error);
   });
   handle("quickSupport:run", (event) => runQuickSupport(event));
   on("power:off", () => powerControl.powerOff());
@@ -206,43 +210,50 @@ if (!gotTheLock) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (win) {
+    if (win && !win.isDestroyed()) {
       if (win.isMinimized()) win.restore();
       win.focus();
     }
   });
   registerIpc();
+  // electron-updater emits "error" AND rejects the promise when a check or a
+  // download fails. The error event drives the UI; the catches only keep the
+  // rejection from going unhandled (the renderer ignores duplicate goAheads).
   on("autoUpdate", () => {
-    win.webContents.send("hideThenShow", ["InternetCheck", "UpdateCheck"]);
-    autoUpdater.checkForUpdates().then((result) => {
-      if (!result) {
-        win.webContents.send("goAhead");
-      }
-    });
+    send("hideThenShow", ["InternetCheck", "UpdateCheck"]);
+    autoUpdater
+      .checkForUpdates()
+      .then((result) => {
+        if (!result) send("goAhead");
+      })
+      .catch((err) => {
+        console.error("Update check failed:", err);
+        send("goAhead");
+      });
   });
   autoUpdater.on("error", () => {
-    win.webContents.send("goAhead");
+    send("goAhead");
   });
   autoUpdater.on("update-not-available", () => {
-    win.webContents.send("goAhead");
+    send("goAhead");
   });
   autoUpdater.on("update-available", () => {
     if (process.platform == "darwin") {
-      win.webContents.send("goAhead");
-      win.webContents.send("macUpdate");
+      send("goAhead");
+      send("macUpdate");
     } else {
-      win.webContents.send("hideThenShow", ["UpdateCheck", "UpdateAvailable"]);
-      autoUpdater.downloadUpdate();
+      send("hideThenShow", ["UpdateCheck", "UpdateAvailable"]);
+      autoUpdater.downloadUpdate().catch((err) => {
+        console.error("Update download failed:", err);
+        send("goAhead");
+      });
     }
   });
   autoUpdater.on("download-progress", (prog) => {
-    win.webContents.send("updateDownloadProgress", [prog.percent]);
+    send("updateDownloadProgress", [prog.percent]);
   });
   autoUpdater.on("update-downloaded", () => {
-    win.webContents.send("hideThenShow", [
-      "UpdateAvailable",
-      "UpdateDownloaded",
-    ]);
+    send("hideThenShow", ["UpdateAvailable", "UpdateDownloaded"]);
     setImmediate(() => {
       autoUpdater.quitAndInstall();
     });

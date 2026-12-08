@@ -45,7 +45,13 @@ function checkInternet(online) {
   }
 }
 const updateOnlineStatus = async () => {
-  checkInternet(await launcher.isOnline());
+  let online = false;
+  try {
+    online = await launcher.isOnline();
+  } catch (err) {
+    console.error(err);
+  }
+  checkInternet(online);
 };
 updateOnlineStatus();
 launcher.onHideThenShow((message) => {
@@ -67,9 +73,22 @@ launcher.onMacUpdate(() => {
     .parent()
     .fadeIn();
 });
+// The main process can send goAhead more than once (e.g. the updater's error
+// event and its rejected promise); only the first one starts the app.
+let goAheadStarted = false;
+// Everything shown before startup can continue. A failed update download used
+// to leave UpdateAvailable on top of the app; a fast failure can also arrive
+// while InternetCheck/UpdateCheck are still fading.
+const startupOverlays =
+  "#overlayInternetCheck, #overlayInternetFail, #overlayUpdateCheck, #overlayUpdateAvailable, #overlayUpdateDownloaded";
 launcher.onGoAhead(() => {
+  if (goAheadStarted) {
+    $(startupOverlays).stop(true, true).hide();
+    return;
+  }
+  goAheadStarted = true;
   $("#overlayPleaseWait").fadeIn(400, () => {
-    $("#overlayUpdateCheck").hide();
+    $(startupOverlays).stop(true, true).hide();
     goAhead();
   });
 });
@@ -86,26 +105,46 @@ $(".links tbody").on("change", "input, select", function () {
     .toggle($(this).closest("tr").find(".linkType").val() !== "");
   updateScheduleTargets();
 });
-function goAhead() {
-  languageRefresh().then(async function () {
+// Each startup step is isolated so that one failure (jw-cdn down, unreadable
+// or corrupt prefs, ...) can never leave the app stuck on the wait overlay.
+async function goAhead() {
+  try {
+    await languageRefresh();
+  } catch (err) {
+    console.error(err);
+  }
+  let prefsOk = true;
+  try {
     const savedPrefs = await launcher.readPrefs();
     if (savedPrefs !== null) {
-      try {
-        prefs = JSON.parse(savedPrefs);
-        updateCleanup();
-      } catch (err) {
-        console.error(err, prefs);
-        toggleScreen("overlaySettings", "show");
+      const parsed = JSON.parse(savedPrefs);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("prefs.json does not contain an object");
       }
+      prefs = parsed;
+      updateCleanup();
     }
+  } catch (err) {
+    console.error("Could not load prefs", err);
+    prefs = {};
+    prefsOk = false;
+  }
+  try {
     prefsInitialize();
     processSettings();
+  } catch (err) {
+    console.error(err);
+  }
+  try {
     $("#version span.badge").text("v" + (await launcher.getVersion()));
-    $("#overlayPleaseWait").fadeOut();
-    // Initialize scoped keyboard shortcuts on first load
-    setShortcutScope("home");
-    scheduleLoader();
-  }).catch(console.error);
+  } catch (err) {
+    console.error(err);
+  }
+  $("#overlayPleaseWait").fadeOut();
+  if (!prefsOk) toggleScreen("overlaySettings", "show");
+  // Initialize scoped keyboard shortcuts on first load
+  setShortcutScope("home");
+  scheduleLoader();
 }
 // Centralized, scoped keyboard shortcuts
 let currentKeyHandler = null;
@@ -293,36 +332,58 @@ $(".schedule tbody").on("change", "input, select", function () {
     validateSettings();
   }
 });
+// Fills the JW Broadcasting language list. If jw-cdn is unreachable (or its
+// responses change shape), keeps the saved language selectable and retries.
+const LANGUAGE_RETRY_MS = 60000;
 async function languageRefresh() {
-  let availMedia = (
-    await getJson(
-      "https://b.jw-cdn.org/apis/mediator/v1/categories/E/StudioFeatured",
-    )
-  ).category.media
-    .concat(
-      (
-        await getJson(
-          "https://b.jw-cdn.org/apis/mediator/v1/categories/E/LatestVideos",
-        )
-      ).category.media,
-    )
-    .map((item) => item.availableLanguages);
-  let availLangs = [...new Set([].concat(...availMedia))];
-  for (var lang of Object.values(
-    (
-      await getJson(
-        "https://b.jw-cdn.org/apis/mediator/v1/languages/E/all?clientType=www",
-      )
-    ).languages,
-  ).filter((value) => availLangs.includes(value.code))) {
-    $("#broadcastLang").append(
-      $("<option>", {
-        value: lang.code,
-        text: lang.vernacular + " (" + lang.name + ")",
-      }),
-    );
+  const [featured, latest, languages] = await Promise.all([
+    getJson("https://b.jw-cdn.org/apis/mediator/v1/categories/E/StudioFeatured"),
+    getJson("https://b.jw-cdn.org/apis/mediator/v1/categories/E/LatestVideos"),
+    getJson(
+      "https://b.jw-cdn.org/apis/mediator/v1/languages/E/all?clientType=www",
+    ),
+  ]);
+  const media = [
+    ...(featured?.category?.media ?? []),
+    ...(latest?.category?.media ?? []),
+  ];
+  const availLangs = new Set(
+    media.flatMap((item) => item?.availableLanguages ?? []),
+  );
+  const langList = Object.values(languages?.languages ?? {}).filter(
+    (lang) => lang && availLangs.has(lang.code),
+  );
+  const $select = $("#broadcastLang");
+  if (langList.length > 0) {
+    $select
+      .find("option")
+      .filter((_, option) => option.value !== "")
+      .remove();
+    for (const lang of langList) {
+      $select.append(
+        $("<option>", {
+          value: lang.code,
+          text: lang.vernacular + " (" + lang.name + ")",
+        }),
+      );
+    }
+  } else {
+    console.error("Could not load the JW Broadcasting language list");
+    setTimeout(() => {
+      languageRefresh().catch(console.error);
+    }, LANGUAGE_RETRY_MS);
   }
-  $("#broadcastLang").select2({ width: "100%" });
+  ensureLanguageOption(prefs.broadcastLang);
+  $select.val(prefs.broadcastLang || "").select2({ width: "100%" });
+}
+// Make sure the saved language stays selected even when the list is missing it
+function ensureLanguageOption(code) {
+  if (!code) return;
+  const $select = $("#broadcastLang");
+  const exists = $select
+    .find("option")
+    .filter((_, option) => option.value === code).length;
+  if (!exists) $select.append($("<option>", { value: code, text: code }));
 }
 function addNewLink() {
   $(".links tbody").append(
@@ -376,8 +437,12 @@ async function broadcastLoad() {
       "https://b.jw-cdn.org/apis/mediator/v1/translations/" +
         prefs.broadcastLang,
     );
-    console.log("Broadcast response: ", req);
-    broadcastStrings = req.translations[prefs.broadcastLang];
+    // Fall back to English labels if the translations can't be fetched
+    broadcastStrings = {
+      ttlHome: "JW Broadcasting",
+      btnStillWatchingGoBack: "Go back",
+      ...req?.translations?.[prefs.broadcastLang],
+    };
     $("#broadcast1button")
       .css(
         "background-color",
@@ -542,6 +607,18 @@ async function getJson(url) {
     return null;
   }
 }
+// linkArray/scheduleArray are stored as JSON strings of row arrays. Anything
+// unreadable is treated as empty instead of aborting startup.
+function parseRowsPref(pref) {
+  if (!prefs[pref]) return [];
+  try {
+    const rows = JSON.parse(prefs[pref]);
+    return Array.isArray(rows) ? rows.filter(Array.isArray) : [];
+  } catch (err) {
+    console.error("Ignoring unreadable " + pref, err);
+    return [];
+  }
+}
 function prefsInitialize() {
   for (var pref of [
     "linkArray",
@@ -579,11 +656,13 @@ function prefsInitialize() {
       $("#" + pref).prop("checked", prefs[pref]);
     }
   }
+  ensureLanguageOption(prefs.broadcastLang);
   $("#broadcastLang")
     .val(prefs.broadcastLang ? prefs.broadcastLang : "")
     .select2({ width: "100%" });
-  if (prefs.linkArray && JSON.parse(prefs.linkArray).length > 0) {
-    for (let link of JSON.parse(prefs.linkArray)) {
+  const savedLinks = parseRowsPref("linkArray");
+  if (savedLinks.length > 0) {
+    for (let link of savedLinks) {
       addNewLink();
       $(".links tbody tr")
         .last()
@@ -604,8 +683,9 @@ function prefsInitialize() {
     }
     $(".links tbody tr").last().find(".linkName").change();
   }
-  if (prefs.scheduleArray && JSON.parse(prefs.scheduleArray).length > 0) {
-    for (let schedule of JSON.parse(prefs.scheduleArray)) {
+  const savedSchedules = parseRowsPref("scheduleArray");
+  if (savedSchedules.length > 0) {
+    for (let schedule of savedSchedules) {
       addNewSchedule();
       for (
         let schedulePart = 0;
@@ -693,18 +773,24 @@ function processSettings() {
   // Close action visibility
   $("#btnCloseContainer").toggle(!!prefs.enableClose);
   launcher.setOpenAtLogin(prefs.autoRunAtBoot);
-  broadcastLoad().then(function (broadcastVideos) {
-    for (var setting of ["broadcastLang", "username"]) {
-      $("#" + setting)
-        .toggleClass("is-invalid", !prefs[setting])
-        .next("span.select2")
-        .toggleClass("is-invalid", !prefs[setting]);
-    }
-    validateSettings();
-    buttonHeight(broadcastVideos);
-    updateActionShortcuts();
-    renderActionShortcutBadges();
-  });
+  // A failed broadcast load must not stop the link buttons from being built
+  broadcastLoad()
+    .catch((err) => {
+      console.error(err);
+      return 0;
+    })
+    .then(function (broadcastVideos) {
+      for (var setting of ["broadcastLang", "username"]) {
+        $("#" + setting)
+          .toggleClass("is-invalid", !prefs[setting])
+          .next("span.select2")
+          .toggleClass("is-invalid", !prefs[setting]);
+      }
+      validateSettings();
+      buttonHeight(broadcastVideos);
+      updateActionShortcuts();
+      renderActionShortcutBadges();
+    });
 }
 function updateActionShortcuts() {
   // Build list of visible actions with shortcut enabled, in priority order: Close, Settings, Remote, Shutdown

@@ -7,6 +7,9 @@ const {
   formatZoomId,
   plainText,
   shortBroadcastTitle,
+  streamLinkInput,
+  streamLinkToken,
+  parseLinkDetails,
 } = require("../utils/links");
 
 test("isValidZoomId accepts 9 to 12 digits, with or without separators", () => {
@@ -75,5 +78,29 @@ test("shortBroadcastTitle keeps the part before the site name", () => {
 test("shortBroadcastTitle falls back to JW Broadcasting", () => {
   for (const empty of ["", " | Jehovah's Witnesses", "<b></b>", undefined]) {
     assert.equal(shortBroadcastTitle(empty), "JW Broadcasting", String(empty));
+  }
+});
+
+test("streamLinkInput keeps the last part of a pasted share link", () => {
+  assert.equal(streamLinkInput(" https://fle.stream.jw.org/t/AbC123 "), "AbC123");
+  assert.equal(streamLinkInput("t/AbC123"), "t/AbC123");
+  assert.equal(streamLinkInput(undefined), "");
+});
+
+test("streamLinkToken gives JW Stream the token alone", () => {
+  assert.equal(streamLinkToken("t/AbC123"), "AbC123");
+  assert.equal(streamLinkToken("AbC123"), "AbC123");
+  assert.equal(streamLinkToken("t%2FAbC123"), "AbC123");
+  assert.equal(streamLinkToken("t/100%"), "100%");
+  assert.equal(streamLinkToken(undefined), "");
+});
+
+test("parseLinkDetails reads the details stored on a button", () => {
+  assert.deepEqual(parseLinkDetails("[\"123 456 789\",\"pw,with,commas\"]"), [
+    "123 456 789",
+    "pw,with,commas",
+  ]);
+  for (const bad of [undefined, "", "not json", "{\"a\":1}", "null"]) {
+    assert.deepEqual(parseLinkDetails(bad), [], String(bad));
   }
 });

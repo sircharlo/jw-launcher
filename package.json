@@ -3,6 +3,12 @@
   "build": {
     "appId": "sircharlo.jw-launcher",
     "buildDependenciesFromSource": true,
+    "files": [
+      "!{test,e2e,docs,screenshots,coverage,test-results,playwright-report,.vscode}/**",
+      "!{playwright,eslint}.config.js",
+      "!{README,CHANGELOG,CONTRIBUTING,SECURITY}.md",
+      "!.mergify.yml"
+    ],
     "linux": {
       "category": "Utility",
       "icon": "build/icon.png",
@@ -43,9 +49,12 @@
   },
   "description": "Launch Zoom meetings, JW Broadcasting and JW Stream programs, and remote assistance with one click",
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.2",
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0",
-    "eslint": "^10.16.0"
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0"
   },
   "license": "ISC",
   "main": "main.js",
@@ -64,8 +73,10 @@
     "publish-linux": "electron-builder --linux -p always",
     "release": "electron-builder",
     "start": "electron .",
-    "lint": "eslint utils/**/*.js test/**/*.js",
-    "test": "node --test"
+    "lint": "eslint .",
+    "test": "node --test \"test/**/*.test.js\"",
+    "test:e2e": "playwright test",
+    "coverage": "node --test --experimental-test-coverage --test-coverage-include=\"utils/**\" --test-coverage-include=\"main/**\" --test-coverage-include=main.js --test-coverage-lines=90 --test-coverage-branches=90 --test-coverage-functions=90 \"test/**/*.test.js\""
   },
   "version": "26.1.1"
 }

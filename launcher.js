@@ -48,15 +48,7 @@ function flashSaved(text = "Saved") {
 
 // prefs.json is written with its keys sorted, so it diffs cleanly
 function prefsJson() {
-  return JSON.stringify(
-    Object.fromEntries(
-      Object.keys(prefs)
-        .sort((a, b) => a.localeCompare(b, "en"))
-        .map((key) => [key, prefs[key]]),
-    ),
-    null,
-    2,
-  );
+  return prefsToJson(prefs);
 }
 function savePrefs({ quiet = false } = {}) {
   launcher
@@ -270,9 +262,7 @@ function setShortcutScope(scope) {
         const linksCount = $(".links tbody tr").filter(function () {
           return $(this).find(".linkName").val() !== "";
         }).length;
-        const broadcastKey = String.fromCodePoint(
-          linksCount + 65,
-        ).toLowerCase();
+        const broadcastKey = letterFor(linksCount);
         if (key === broadcastKey) {
           event.preventDefault();
           $("#broadcast1button").click();
@@ -342,14 +332,7 @@ $("#overlaySettings tbody").on("click", ".btn-delete", function () {
   if (isLinks) updateScheduleTargets();
 });
 $(".links tbody").on("change", ".streamUrl", function () {
-  let val = $(this).val();
-  // If it's a full URL starting with https://, extract the last part after the last /
-  if (val.startsWith("https://")) {
-    val = val.split("/").pop();
-  }
-  // Also remove any existing prefix like https://fle.stream.jw.org/
-  val = val.replace("https://fle.stream.jw.org/", "");
-  $(this).val(val);
+  $(this).val(streamLinkInput($(this).val()));
 });
 // Shown the way Zoom groups meeting IDs; validity is checked on the digits
 $(".links tbody").on("change", ".zoomId", function () {
@@ -637,7 +620,7 @@ async function loadFeaturedVideos(lang) {
   });
   $(".featuredVideos > div").css(
     "height",
-    100 / Math.ceil($(".featuredVideos > div").length / 5) + "%",
+    rowHeight($(".featuredVideos > div").length, 5),
   );
   return allVideos.length;
 }
@@ -695,10 +678,7 @@ function buttonHeight(broadcastVideos) {
       return $(this).find(".linkName").val() !== "";
     }).length,
     broadcast = broadcastVideos > 0 ? 1 : 0;
-  $(".actions > div").css(
-    "height",
-    100 / Math.ceil((broadcast + links) / 3) + "%",
-  );
+  $(".actions > div").css("height", rowHeight(broadcast + links, 3));
 }
 function generateButtons() {
   $(".actions .buttonContainer").remove();
@@ -769,14 +749,9 @@ async function getJson(url) {
 // linkArray/scheduleArray are stored as JSON strings of row arrays. Anything
 // unreadable is treated as empty instead of aborting startup.
 function parseRowsPref(pref) {
-  if (!prefs[pref]) return [];
-  try {
-    const rows = JSON.parse(prefs[pref]);
-    return Array.isArray(rows) ? rows.filter(Array.isArray) : [];
-  } catch (err) {
-    console.error("Ignoring unreadable " + pref, err);
-    return [];
-  }
+  const rows = parseRows(prefs[pref]);
+  if (rows === null) console.error("Ignoring unreadable " + pref);
+  return rows ?? [];
 }
 function prefsInitialize() {
   // Shutting the computer down by accident is costly: ask first, unless the
@@ -944,23 +919,8 @@ function processSettings() {
     .catch(console.error);
 }
 function updateActionShortcuts() {
-  // Build list of visible actions with shortcut enabled, in priority order: Close, Settings, Remote, Shutdown
-  const candidates = [];
-  if (prefs.enableClose && prefs.enableShortcutClose)
-    candidates.push({ key: null, sel: "#btnClose" });
-  if (prefs.enableShortcutSettings)
-    candidates.push({ key: null, sel: "#btnSettings" });
-  if (prefs.enableRemoteAssistance && prefs.enableShortcutRemoteAssistance)
-    candidates.push({ key: null, sel: "#btnRemoteAssistance" });
-  if (prefs.enableShutdown && prefs.enableShortcutShutdown)
-    candidates.push({ key: null, sel: "#btnShutdown" });
-  // Assign reverse alphabetical keys starting from 'z'
-  actionShortcutMap = new Map();
-  let code = "z".charCodeAt(0);
-  for (let i = 0; i < candidates.length; i++) {
-    const k = String.fromCharCode(code - i);
-    actionShortcutMap.set(k, candidates[i].sel);
-  }
+  // Close, Settings, Remote assistance, Shutdown get "z", "y", ... in turn
+  actionShortcutMap = actionShortcuts(prefs);
 }
 function renderActionShortcutBadges() {
   // Clear existing badges
@@ -1328,12 +1288,7 @@ $(".streamingVideos").on(
 );
 // The connection details generateButtons() stored on a link button
 function linkDetailsOf(button) {
-  try {
-    const details = JSON.parse($(button).attr("data-link-details") || "[]");
-    return Array.isArray(details) ? details : [];
-  } catch {
-    return [];
-  }
+  return parseLinkDetails($(button).attr("data-link-details"));
 }
 // Zoom takes a while to open; the wait overlay covers that time
 const ZOOM_WAIT_SECONDS = 15;
@@ -1376,11 +1331,10 @@ $(".actions").on("click", ".btn-stream", async function () {
   toggleScreen("overlayPleaseWait", "show");
   try {
     $(".streamingVideos > div:not(:first)").remove();
-    let linkTokenRaw = decodeURIComponent(linkDetailsOf(this)[0] || "");
-    let linkToken = linkTokenRaw.split("/").slice(-1)[0];
+    const linkToken = streamLinkToken(linkDetailsOf(this)[0]);
     console.log("Creating axios client for link token: ", linkToken);
     const loginRes = await axios.post(
-      `https://stream.jw.org/api/v1/auth/login/share`,
+      "https://stream.jw.org/api/v1/auth/login/share",
       { token: linkToken },
       { headers: { "X-Referer": `https://stream.jw.org/${linkToken}` } },
     );
@@ -1390,7 +1344,7 @@ $(".actions").on("click", ".btn-stream", async function () {
       loginRes.data,
     );
     const whoamiRes = await axios.get(
-      `https://stream.jw.org/api/v1/auth/whoami`,
+      "https://stream.jw.org/api/v1/auth/whoami",
       { headers: { "X-Referer": `https://stream.jw.org/${linkToken}` } },
     );
     console.log(
@@ -1408,7 +1362,7 @@ $(".actions").on("click", ".btn-stream", async function () {
       linkRes.data,
     );
     const categoriesRes = await axios.get(
-      `https://stream.jw.org/api/v1/libraryBranch/home/category`,
+      "https://stream.jw.org/api/v1/libraryBranch/home/category",
     );
     console.log(
       "GET https://stream.jw.org/api/v1/libraryBranch/home/category",
@@ -1545,7 +1499,7 @@ $(".actions").on("click", ".btn-stream", async function () {
     }
     $(".streamingVideos > div").css(
       "height",
-      100 / Math.ceil($(".streamingVideos > div").length / 4) + "%",
+      rowHeight($(".streamingVideos > div").length, 4),
     );
     toggleScreen("videos");
     setShortcutScope("streaming");

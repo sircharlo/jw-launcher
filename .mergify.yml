@@ -5,6 +5,9 @@ pull_request_rules:
       # slower checks: a check that is still pending is not a failure yet.
       - check-success=lint
       - check-success=test
+      - check-success=e2e (ubuntu-latest)
+      - check-success=e2e (macos-latest)
+      - check-success=e2e (windows-latest)
       - check-success=release (ubuntu-latest)
       - check-success=release (macos-latest)
       - check-success=release (windows-latest)

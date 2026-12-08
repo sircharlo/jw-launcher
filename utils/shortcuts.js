@@ -28,11 +28,46 @@ function supportKey(event) {
   return shortcutLetter(event) !== null;
 }
 
+// The shortcut letter of the n-th button on a screen: 0 -> "a"
+function letterFor(index) {
+  return String.fromCodePoint(97 + index);
+}
+
+// Action buttons, in the order they get shortcut letters. `shown` is the
+// setting that shows the button (Settings is always shown).
+const ACTION_BUTTONS = [
+  { selector: "#btnClose", shown: "enableClose", shortcut: "enableShortcutClose" },
+  { selector: "#btnSettings", shown: null, shortcut: "enableShortcutSettings" },
+  {
+    selector: "#btnRemoteAssistance",
+    shown: "enableRemoteAssistance",
+    shortcut: "enableShortcutRemoteAssistance",
+  },
+  { selector: "#btnShutdown", shown: "enableShutdown", shortcut: "enableShortcutShutdown" },
+];
+
+// Letter -> button selector for the action buttons that are shown and have
+// their shortcut turned on. They get letters from "z" backwards, so they
+// don't collide with the link buttons, which start at "a".
+function actionShortcuts(prefs) {
+  const shortcuts = new Map();
+  const withShortcut = ACTION_BUTTONS.filter(
+    (button) =>
+      (!button.shown || prefs[button.shown]) && prefs[button.shortcut],
+  );
+  withShortcut.forEach((button, index) => {
+    shortcuts.set(letterFor(25 - index), button.selector);
+  });
+  return shortcuts;
+}
+
 // Loaded as a plain <script> in the renderer, and via require() in tests
 if (typeof module === "object") {
   module.exports = {
     isEscapeButton,
     shortcutLetter,
     supportKey,
+    letterFor,
+    actionShortcuts,
   };
 }

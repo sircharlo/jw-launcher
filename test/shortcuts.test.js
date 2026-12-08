@@ -5,6 +5,8 @@ const {
   isEscapeButton,
   shortcutLetter,
   supportKey,
+  letterFor,
+  actionShortcuts,
 } = require("../utils/shortcuts");
 
 // A keyup event with no modifiers unless overridden
@@ -71,4 +73,45 @@ for (const [description, props, expected] of SHORTCUT_CASES) {
 
 test("shortcutLetter tolerates a missing event", () => {
   assert.equal(shortcutLetter(undefined), null);
+});
+
+test("letterFor gives the n-th letter", () => {
+  assert.deepEqual([0, 1, 25].map(letterFor), ["a", "b", "z"]);
+});
+
+test("actionShortcuts gives letters from z backwards, in a fixed order", () => {
+  const all = {
+    enableClose: true,
+    enableShortcutClose: true,
+    enableShortcutSettings: true,
+    enableRemoteAssistance: true,
+    enableShortcutRemoteAssistance: true,
+    enableShutdown: true,
+    enableShortcutShutdown: true,
+  };
+  assert.deepEqual([...actionShortcuts(all)], [
+    ["z", "#btnClose"],
+    ["y", "#btnSettings"],
+    ["x", "#btnRemoteAssistance"],
+    ["w", "#btnShutdown"],
+  ]);
+});
+
+test("actionShortcuts skips hidden buttons and buttons without a shortcut", () => {
+  assert.deepEqual([...actionShortcuts({})], []);
+  assert.deepEqual(
+    [
+      ...actionShortcuts({
+        enableClose: false,
+        enableShortcutClose: true,
+        enableShutdown: true,
+        enableShortcutShutdown: true,
+      }),
+    ],
+    [["z", "#btnShutdown"]],
+  );
+  // Settings is always shown, so its shortcut setting is enough
+  assert.deepEqual([...actionShortcuts({ enableShortcutSettings: true })], [
+    ["z", "#btnSettings"],
+  ]);
 });

@@ -7,7 +7,12 @@
       "!{test,e2e,docs,screenshots,coverage,test-results,playwright-report,.vscode}/**",
       "!{playwright,eslint}.config.js",
       "!{README,CHANGELOG,CONTRIBUTING,SECURITY}.md",
-      "!.mergify.yml"
+      "!.mergify.yml",
+      "!**/node_modules/**/*.map",
+      "!node_modules/@fortawesome/fontawesome-free/{js,less,metadata,scss,sprites,sprites-full,svgs,svgs-full}/**",
+      "!node_modules/bootstrap/{js,scss}/**",
+      "!node_modules/jquery/{dist-module,src}/**",
+      "!node_modules/select2/src/**"
     ],
     "linux": {
       "category": "Utility",
@@ -39,12 +44,10 @@
   },
   "dependencies": {
     "@fortawesome/fontawesome-free": "^7.3.1",
-    "@popperjs/core": "^2.11.8",
     "axios": "^1.22.0",
     "bootstrap": "^5.3.9",
     "electron-updater": "^6.8.11",
     "jquery": "^4.1.0",
-    "path": "^0.12.7",
     "select2": "^4.2.0"
   },
   "description": "Launch Zoom meetings, JW Broadcasting and JW Stream programs, and remote assistance with one click",

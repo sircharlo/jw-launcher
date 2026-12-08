@@ -85,6 +85,8 @@ The window runs with `contextIsolation` and `sandbox` turned on, and without Nod
 - Don't leave promises floating: `await` them or add a `.catch()`.
 - Tell the user when something fails, with `showNotice()` in `launcher.js`. Logging to the console isn't enough.
 - Element ids in `index.html` are used by `launcher.js` and by saved settings, so don't rename them lightly.
+- The page loads its libraries straight from `node_modules`, and the built app leaves out the parts it doesn't use (`build.files` in `package.json`). If the page starts loading another file from a library, check it isn't excluded there. `npm start` and the tests run from the source folder, so they won't notice; only the built app will.
+- A library the page loads must be in `dependencies`. A package npm installs on its own (such as a peer dependency) isn't packaged.
 
 ## Pull requests
 

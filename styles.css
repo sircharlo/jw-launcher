@@ -167,11 +167,23 @@ body {
   display: flex;
 }
 
-/* Link tiles keep black text on their light colours in both colour modes */
+/* Each tile's height is set by buttonHeight(); as a size container, its
+   text can be sized to fit it */
+.actions > div {
+  container-type: size;
+}
+
+/* Link tiles keep black text on their light colours in both colour modes.
+   In small tiles (many links, small window) the text gets smaller, so the
+   letter and three lines of label always fit: about 5.25em of text plus
+   1.5rem of padding. */
 .actions .btn {
   cursor: pointer;
   color: #000;
-  font-size: clamp(1.25rem, 1.5vw + 1.5vh, 4.5rem);
+  font-size: min(
+    clamp(1.25rem, 1.5vw + 1.5vh, 4.5rem),
+    calc((100cqh - 1.5rem) / 5.4)
+  );
   line-height: 1.2;
 }
 
@@ -182,7 +194,11 @@ body {
   color: #fff;
 }
 
+/* The clamp needs overflow: hidden, which cuts off the bottom of g, p and y
+   when the line box is shorter than the font's ascent + descent (Segoe UI
+   needs about 1.33): 1.4 leaves room for them, as for the video tiles. */
 .link-label {
+  line-height: 1.4;
   margin-block: auto;
   display: -webkit-box;
   -webkit-box-orient: vertical;

@@ -1,11 +1,20 @@
 pull_request_rules:
   - name: Automatic merge for trusted authors and dependabot
     conditions:
+      # Every check must succeed. Listing each one also makes Mergify wait for
+      # slower checks: a check that is still pending is not a failure yet.
       - check-success=lint
       - check-success=test
       - check-success=release (ubuntu-latest)
       - check-success=release (macos-latest)
       - check-success=release (windows-latest)
+      - check-success=SonarCloud Code Analysis
+      - check-success=CodeQL
+      - check-success=Analyze (javascript-typescript)
+      - check-success=Analyze (actions)
+      - "check-success=Aikido Security: check code"
+      # ...and no other check may fail, including ones added later
+      - "#check-failure=0"
       - or:
           - author=sircharlo
           - and:

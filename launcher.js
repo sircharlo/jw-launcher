@@ -625,12 +625,13 @@ async function loadFeaturedVideos(lang) {
     .slice(0, 16);
   $(".featuredVideos > div:not(:first)").remove();
   allVideos.forEach((video, index) => {
+    const videoUrl = video.files.at(-1).progressiveDownloadURL;
     $(".featuredVideos").append(
       buildTile({
         key: String.fromCodePoint(66 + index),
         title: video.title,
         thumbnail: video.images?.pnr?.lg,
-        data: { url: video.files.at(-1).progressiveDownloadURL },
+        onClick: () => playVideo(videoUrl),
       }),
     );
   });
@@ -642,7 +643,7 @@ async function loadFeaturedVideos(lang) {
 }
 // A JW Broadcasting or JW Stream tile: shortcut key and title over the
 // video's picture. Built with text(), so a title can't inject markup.
-function buildTile({ key, title, date, thumbnail, data }) {
+function buildTile({ key, title, date, thumbnail, data = {}, onClick }) {
   const $button = $("<button>", { type: "button" })
     .addClass("tile tile-cover rounded h-100 w-100")
     .append(
@@ -660,17 +661,33 @@ function buildTile({ key, title, date, thumbnail, data }) {
   if (thumbnail) {
     $button.css("background-image", `url(${JSON.stringify(thumbnail)})`);
   }
+  if (onClick) $button.on("click", onClick);
   return $("<div>").addClass("mt-0 pt-2").append($button);
 }
-// Opens the video player over the current screen
+// Opens the video player over the current screen. Only https video URLs
+// from the JW APIs are played; anything else is refused.
 function playVideo(url) {
-  $("#videoPlayer video").remove();
-  const $source = $("<source>", { src: url }).on("error", () => {
+  const notPlayable = () =>
     showNotice("This video could not be played. Try again in a moment.");
-  });
-  $("#videoPlayer")
-    .append($("<video>", { controls: true, autoplay: true }).append($source))
-    .fadeIn();
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    parsed = null;
+  }
+  if (parsed?.protocol !== "https:") {
+    notPlayable();
+    return;
+  }
+  $("#videoPlayer video").remove();
+  const source = document.createElement("source");
+  source.src = parsed.href;
+  source.addEventListener("error", notPlayable);
+  const video = document.createElement("video");
+  video.controls = true;
+  video.autoplay = true;
+  video.append(source);
+  $("#videoPlayer").append(video).fadeIn();
   setShortcutScope("player");
 }
 function buttonHeight(broadcastVideos) {
@@ -1205,9 +1222,6 @@ $("#closeButton").on("click", function () {
   } else if ($("#home").is(":visible")) {
     setShortcutScope("home");
   }
-});
-$(".featuredVideos").on("click", ".tile-cover", function () {
-  playVideo($(this).attr("data-url"));
 });
 $("#broadcast1button").on("click", function () {
   toggleScreen("videos", "show");

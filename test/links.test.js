@@ -58,6 +58,12 @@ test("plainText drops markup and surrounding spaces", () => {
   assert.equal(plainText(null), "");
 });
 
+test("plainText leaves no angle brackets behind from nested tags", () => {
+  for (const nasty of ["<scr<script>ipt>alert(1)", "a <b", "1 > 0", "<<b>>x"]) {
+    assert.doesNotMatch(plainText(nasty), /[<>]/, nasty);
+  }
+});
+
 test("shortBroadcastTitle keeps the part before the site name", () => {
   assert.equal(
     shortBroadcastTitle("JW Broadcasting—TV Online | Jehovah's Witnesses"),

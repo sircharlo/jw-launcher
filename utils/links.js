@@ -23,10 +23,12 @@ function formatZoomId(value) {
     .join(" ");
 }
 
-// jw-cdn strings may contain markup such as <em>; the app only shows text
+// jw-cdn strings may contain markup such as <em>; the app only shows text.
+// Stray angle brackets left by nested or broken tags are dropped as well.
 function plainText(value) {
   return String(value ?? "")
     .replaceAll(/<[^>]*>/g, "")
+    .replaceAll(/[<>]/g, "")
     .trim();
 }
 

@@ -2,6 +2,13 @@
 
 <!-- markdownlint-disable MD024 -->
 
+## Unreleased
+
+### Fixes
+
+- **Startup**: The app no longer waits for jw.org while starting. When jw.org is slow or doesn't answer, the links, schedules and keyboard shortcuts are ready at once, and the JW Broadcasting button appears when its videos arrive.
+- **JW Broadcasting**: When jw.org can't be reached, the app tries again every minute, instead of hiding the button until a setting is changed. An empty button no longer shows while the videos load.
+
 ## v26.12.0
 
 Release date: 2026-12-08

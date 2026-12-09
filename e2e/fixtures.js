@@ -127,9 +127,8 @@ const test = base.extend({
 
 // Waits until startup is over. Startup ends in goAhead(), which fills in the
 // version badge, then shows the home screen (or Settings) and turns the
-// keyboard shortcuts on in the same step; the link buttons follow.
-// (Action button shortcuts come after JW Broadcasting has loaded: wait for
-// their letter before pressing one.)
+// keyboard shortcuts on in the same step; the link buttons follow. Nothing
+// waits for jw-cdn: the JW Broadcasting button and language list come later.
 async function waitForStartup(page) {
   await expect(page.locator("#version .badge")).toHaveText(/^v\d/);
   await expect(page.locator("#overlayPleaseWait")).toBeHidden();

@@ -185,6 +185,8 @@ A JW Stream button shows the programs available on that link. Choose one to play
 
 The JW Broadcasting button shows the latest videos (up to 16) in the chosen language. Choose one to play it, and use the **Go back** tile to return to the home screen.
 
+The button appears once the videos have loaded, which can take a moment after the home screen. If jw.org can't be reached, the button stays hidden and JW Launcher tries again every minute.
+
 ### When something goes wrong
 
 If something can't be done, a message appears at the bottom of the screen for 10 seconds and explains what happened. For example, Zoom may not be installed, or a video may not play.

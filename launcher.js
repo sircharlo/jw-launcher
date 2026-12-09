@@ -186,12 +186,11 @@ $(".links tbody").on("change", "input, select", function () {
 });
 // Each startup step is isolated so that one failure (jw-cdn down, unreadable
 // or corrupt prefs, ...) can never leave the app stuck on the wait overlay.
+// Nothing here waits for jw-cdn, which can be slow or down: the JW
+// Broadcasting language list (only used in Settings) and JW Broadcasting
+// itself fill in when they arrive.
 async function goAhead() {
-  try {
-    await languageRefresh();
-  } catch (err) {
-    console.error(err);
-  }
+  languageRefresh().catch(console.error);
   let prefsOk = true;
   let firstRun = false;
   try {
@@ -262,9 +261,11 @@ function onHomeKey(event, key) {
   const linksCount = $(".links tbody tr").filter(function () {
     return $(this).find(".linkName").val() !== "";
   }).length;
+  // JW Broadcasting's letter does nothing while it is hidden (no language,
+  // or jw-cdn hasn't sent its videos)
   if (key === letterFor(linksCount)) {
     event.preventDefault();
-    $("#broadcast1button").click();
+    if (broadcastVideos > 0) $("#broadcast1button").click();
   } else {
     clickByLetter(event, key, $(".actions .buttonContainer button"));
   }
@@ -407,6 +408,8 @@ $(".schedule tbody").on("change", "input, select", function () {
 });
 // Fills the JW Broadcasting language list. If jw-cdn is unreachable (or its
 // responses change shape), keeps the saved language selectable and retries.
+// It can arrive while Settings is open, so it only updates the options and
+// leaves the select2 control (set up by prefsInitialize) in place.
 const LANGUAGE_RETRY_MS = 60000;
 async function languageRefresh() {
   const [featured, latest, languages] = await Promise.all([
@@ -440,13 +443,16 @@ async function languageRefresh() {
         }),
       );
     }
+    // Replacing the options cleared the selection: put the saved one back
+    // (change.select2 only redraws the control; it doesn't save anything)
+    ensureLanguageOption(prefs.broadcastLang);
+    $select.val(prefs.broadcastLang || "").trigger("change.select2");
   } else {
     console.error("Could not load the JW Broadcasting language list");
     setTimeout(() => {
       languageRefresh().catch(console.error);
     }, LANGUAGE_RETRY_MS);
   }
-  initLanguageSelect();
 }
 // JW Broadcasting is optional: clearing the language hides its button
 function initLanguageSelect() {
@@ -547,11 +553,27 @@ function migrateScheduleTarget(target) {
   return row.length ? row.find(".linkId").val() : "";
 }
 const JW_CDN = "https://b.jw-cdn.org/apis/mediator/v1/";
+// JW Broadcasting loads in the background: the home screen doesn't wait for
+// it, and its button shows once it has videos. Every settings change starts a
+// new load; an older one that answers late (or times out) is ignored, so it
+// can't replace what a newer one showed. If jw-cdn can't be reached, it tries
+// again every minute.
+const BROADCAST_RETRY_MS = 60000;
+let broadcastLoads = 0;
+let broadcastRetryTimer = null;
+let broadcastVideos = 0; // videos on the JW Broadcasting screen
 async function broadcastLoad() {
+  const load = ++broadcastLoads;
+  clearTimeout(broadcastRetryTimer);
   let videos = 0;
   const lang = prefs.broadcastLang;
   if (lang) {
-    const req = await getJson(JW_CDN + "translations/" + lang);
+    const [req, featured, latest] = await Promise.all([
+      getJson(JW_CDN + "translations/" + lang),
+      getJson(`${JW_CDN}categories/${lang}/StudioFeatured?detailed=0&clientType=www`),
+      getJson(`${JW_CDN}categories/${lang}/LatestVideos?detailed=0&clientType=www`),
+    ]);
+    if (load !== broadcastLoads) return;
     // Fall back to English labels if the translations can't be fetched
     broadcastStrings = {
       ttlHome: "JW Broadcasting",
@@ -562,13 +584,19 @@ async function broadcastLoad() {
     $("#lblGoHome, #lblGoHome2").text(
       plainText(broadcastStrings.btnStillWatchingGoBack) || "Go back",
     );
-    videos = await loadFeaturedVideos(lang);
+    videos = showFeaturedVideos(featured, latest);
+    if (!featured && !latest) {
+      broadcastRetryTimer = setTimeout(() => {
+        broadcastLoad().catch(console.error);
+      }, BROADCAST_RETRY_MS);
+    }
   }
+  broadcastVideos = videos;
   // Hidden without a language, and when no video could be loaded
   $("#broadcast1button")
     .parent()
     .toggle(videos > 0);
-  return videos;
+  buttonHeight(videos);
 }
 // The JW Broadcasting button comes after the link buttons, in the next colour
 function renderBroadcastButton() {
@@ -584,12 +612,9 @@ function renderBroadcastButton() {
       $("<span>").addClass("link-label").text(label),
     );
 }
-// Fills the JW Broadcasting screen; returns how many videos it shows
-async function loadFeaturedVideos(lang) {
-  const [featured, latest] = await Promise.all([
-    getJson(`${JW_CDN}categories/${lang}/StudioFeatured?detailed=0&clientType=www`),
-    getJson(`${JW_CDN}categories/${lang}/LatestVideos?detailed=0&clientType=www`),
-  ]);
+// Fills the JW Broadcasting screen from jw-cdn's two video lists (null for a
+// list that couldn't be fetched); returns how many videos it shows
+function showFeaturedVideos(featured, latest) {
   // De-duplicate by guid before keeping 16 (the two lists overlap, and
   // they are separate objects, so an identity check never matched), and
   // skip anything without a playable file
@@ -672,11 +697,11 @@ function playVideo(url) {
   $("#videoPlayer").append(video).fadeIn();
   setShortcutScope("player");
 }
-function buttonHeight(broadcastVideos) {
+function buttonHeight(videos) {
   let links = $(".links tbody tr").filter(function () {
       return $(this).find(".linkName").val() !== "";
     }).length,
-    broadcast = broadcastVideos > 0 ? 1 : 0;
+    broadcast = videos > 0 ? 1 : 0;
   $(".actions > div").css("height", rowHeight(broadcast + links, 3));
 }
 function generateButtons() {
@@ -736,9 +761,12 @@ function generateButtons() {
   }
   $(".actions").append($(".actions > .broadcastContainer"));
 }
+// jw-cdn answers in well under a second. A request that hangs is given up
+// on, so that it fails (and is tried again) instead of waiting forever.
+const JW_CDN_TIMEOUT_MS = 15000;
 async function getJson(url) {
   try {
-    const response = await axios.get(url);
+    const response = await axios.get(url, { timeout: JW_CDN_TIMEOUT_MS });
     return response.data;
   } catch (err) {
     console.error(url, err);
@@ -896,19 +924,13 @@ function processSettings() {
   // Close action visibility
   $("#btnCloseContainer").toggle(!!prefs.enableClose);
   launcher.setOpenAtLogin(prefs.autoRunAtBoot);
-  // A failed broadcast load must not stop the link buttons from being built
-  broadcastLoad()
-    .catch((err) => {
-      console.error(err);
-      return 0;
-    })
-    .then(function (broadcastVideos) {
-      validateSettings();
-      buttonHeight(broadcastVideos);
-      updateActionShortcuts();
-      renderActionShortcutBadges();
-    })
-    .catch(console.error);
+  // The link buttons and action shortcuts don't wait for JW Broadcasting,
+  // which resizes the buttons again when it has loaded
+  validateSettings();
+  buttonHeight(broadcastVideos);
+  updateActionShortcuts();
+  renderActionShortcutBadges();
+  broadcastLoad().catch(console.error);
 }
 function updateActionShortcuts() {
   // Close, Settings, Remote assistance, Shutdown get "z", "y", ... in turn

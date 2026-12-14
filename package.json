@@ -53,7 +53,7 @@
   "description": "Launch Zoom meetings, JW Broadcasting and JW Stream programs, and remote assistance with one click",
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.66.0",
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0",
     "eslint": "^10.16.0",
